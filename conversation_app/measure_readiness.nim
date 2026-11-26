@@ -59,19 +59,19 @@ proc measure*(state: ConversationEditorState; profile: NetworkProfile;
   let vm = newConversationVMFor(run)
   defer: vm.dispose()
   ctx.runUntil(proc(): bool =
-    vm.phase.value == LoadPhase.failed or
+    vm.phase.val == LoadPhase.failed or
       (vm.readiness.has("conversations") and vm.readiness.has("transcript")))
   result = %*{"state": state.name, "profile": profile.name,
-              "phase": $vm.phase.value, "marks": marksJson(vm.readiness)}
-  if prompt.len > 0 and vm.phase.value == LoadPhase.ready and
-      vm.selectedId.value.len > 0:
+              "phase": $vm.phase.val, "marks": marksJson(vm.readiness)}
+  if prompt.len > 0 and vm.phase.val == LoadPhase.ready and
+      vm.selectedId.val.len > 0:
     vm.setDraft(prompt)
     vm.send()
     ctx.runUntil(proc(): bool =
-      vm.replyPhase.value in {ReplyPhase.idle, ReplyPhase.failed})
+      vm.replyPhase.val in {ReplyPhase.idle, ReplyPhase.failed})
     result["reply"] = marksJson(vm.replyReadiness)
-    if vm.replyPhase.value == ReplyPhase.failed:
-      result["replyError"] = %vm.replyError.value
+    if vm.replyPhase.val == ReplyPhase.failed:
+      result["replyError"] = %vm.replyError.val
 
 proc measureAll*(stateNames, profileNames: seq[string];
                  prompt: string): JsonNode =

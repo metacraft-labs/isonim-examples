@@ -53,7 +53,7 @@ suite "conversation View":
       check root.all("message-skeleton").len == 3
       check root.all("conversation-row").len == 0
       discard ctx.stepUntil(2000, proc(): bool =
-        vm.phase.value == LoadPhase.ready)
+        vm.phase.val == LoadPhase.ready)
       check root.all("conversation-skeleton").len == 0
       check root.all("conversation-row").len >= 4
       check root.all("message").len == 6
@@ -61,7 +61,7 @@ suite "conversation View":
   test "the backfill status counts down and disappears":
     mount(standInParams(conversationCount = 10), FourGNetwork):
       discard ctx.stepUntil(2000, proc(): bool =
-        vm.phase.value == LoadPhase.ready)
+        vm.phase.val == LoadPhase.ready)
       let status = root.one("backfill-status")
       check status.visible
       check "6 more" in status.textContent
@@ -74,7 +74,7 @@ suite "conversation View":
                         replyChunkRunes = 4, replyIntervalMs = 50),
           InstantNetwork):
       discard ctx.stepUntil(100, proc(): bool =
-        vm.phase.value == LoadPhase.ready)
+        vm.phase.val == LoadPhase.ready)
       let draft = root.one("draft")
       MockRenderer().setInputValue(draft, "tell me")
       draft.fireEvent("input")
@@ -88,7 +88,7 @@ suite "conversation View":
         let shown = root.one("reply-text").textContent
         if shown.len > 0 and (seen.len == 0 or seen[^1] != shown):
           seen.add shown
-        if vm.replyPhase.value == ReplyPhase.idle: break
+        if vm.replyPhase.val == ReplyPhase.idle: break
       check seen == @["abcd", "abcdefgh"]
       check not root.one("streaming-reply").visible
       let messages = root.all("message")
@@ -98,11 +98,11 @@ suite "conversation View":
   test "clicking a row shows its transcript":
     mount(standInParams(conversationCount = 3), InstantNetwork):
       discard ctx.stepUntil(100, proc(): bool =
-        vm.phase.value == LoadPhase.ready)
+        vm.phase.val == LoadPhase.ready)
       let rows = root.all("conversation-row")
       let target = rows[2].attributes["data-conversation-id"]
       rows[2].fireEvent("click")
-      check vm.selectedId.value == target
+      check vm.selectedId.val == target
       check root.all("message-skeleton").len == 3
       ctx.step(5)
       check root.all("message").len == 6
@@ -116,7 +116,7 @@ suite "conversation View":
       check error.visible
       check "unavailable" in error.textContent
       root.one("retry").fireEvent("click")
-      check vm.phase.value == LoadPhase.loading
+      check vm.phase.val == LoadPhase.loading
 
   test "the empty state lets the user start a conversation":
     mount(standInParams(conversationCount = 0), InstantNetwork):

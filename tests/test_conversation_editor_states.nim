@@ -16,17 +16,17 @@ suite "conversation editor states":
       let ctx = newFakeAsyncContext()
       ctx.install()
       let vm = newConversationVMFor(state)
-      check vm.phase.value == LoadPhase.loading
+      check vm.phase.val == LoadPhase.loading
       discard ctx.stepUntil(30_000, proc(): bool =
-        vm.phase.value != LoadPhase.loading)
+        vm.phase.val != LoadPhase.loading)
       checkpoint state.name
-      check vm.phase.value == state.expected
+      check vm.phase.val == state.expected
       if state.expected == LoadPhase.ready:
-        check vm.conversations.value.len ==
+        check vm.conversations.val.len ==
           min(state.params.conversationCount, vm.pageSize)
         discard ctx.stepUntil(60_000, proc(): bool =
           vm.readiness.has("conversations"))
-        check vm.conversations.value.len == state.params.conversationCount
+        check vm.conversations.val.len == state.params.conversationCount
       vm.dispose()
       ctx.uninstall()
 
@@ -53,14 +53,14 @@ suite "conversation editor states":
     ctx.install()
     defer: ctx.uninstall()
     let vm = newConversationVMFor(state)
-    discard ctx.stepUntil(5000, proc(): bool = vm.phase.value == LoadPhase.ready)
+    discard ctx.stepUntil(5000, proc(): bool = vm.phase.val == LoadPhase.ready)
     vm.setDraft("Plan my week")
     vm.send()
     discard ctx.stepUntil(10_000, proc(): bool =
-      vm.replyPhase.value == ReplyPhase.failed)
-    check vm.replyPhase.value == ReplyPhase.failed
-    check "reset" in vm.replyError.value
-    check vm.replyText.value.len > 0
+      vm.replyPhase.val == ReplyPhase.failed)
+    check vm.replyPhase.val == ReplyPhase.failed
+    check "reset" in vm.replyError.val
+    check vm.replyText.val.len > 0
 
   test "the editor catalog lists every state as a mounted page story":
     let ws = newDemoEditorWorkspace()

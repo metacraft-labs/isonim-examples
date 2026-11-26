@@ -45,17 +45,17 @@ proc runOnce(profile: NetworkProfile): Run =
   result.conversationsFirst = vm.readiness.firstAt("conversations")
   result.conversationsComplete = vm.readiness.completeAt("conversations")
   result.transcriptComplete = vm.readiness.completeAt("transcript")
-  check vm.conversations.value.len == 120
-  check vm.phase.value == LoadPhase.ready
+  check vm.conversations.val.len == 120
+  check vm.phase.val == LoadPhase.ready
 
-  let conversationId = vm.selectedId.value
+  let conversationId = vm.selectedId.val
   vm.setDraft("Plan the Lisbon trip")
   vm.send()
   discard ctx.stepUntil(60_000, proc(): bool =
     vm.replyReadiness.has("reply"))
   result.replyFirst = vm.replyReadiness.firstAt("reply")
   result.replyComplete = vm.replyReadiness.completeAt("reply")
-  check vm.transcript.value[^1].text == Reply
+  check vm.transcript.val[^1].text == Reply
   for c in store.conversations:
     if c.id == conversationId: result.persisted = c.messages
   vm.dispose()

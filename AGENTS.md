@@ -202,6 +202,28 @@ Perceived-performance techniques, each visible in `vm.nim`:
 - readiness marks: `conversations:first`, `conversations`, `transcript` per
   load and `reply:first`, `reply` per prompt (`isonim/services/readiness`).
 
+The practice the ViewModel follows, which is the one to copy:
+
+- **A ViewModel over injected services.** It calls only the
+  `ConversationServices` it is given. Whether they are the product's, a test
+  mock or the editor's stand-in, and whether a simulated network sits in
+  front of them, is decided by whoever constructs it, never inside it.
+- **Async values instead of generation counters.** Each answer the screen
+  waits for (the first screen, the rest of the list, the selected transcript,
+  the reply) is an async value from `isonim/services/async_value`: a question
+  derived from what the user did, and the service call that answers it. When
+  the question changes, the async value cancels the old call and never shows
+  its answer, so the ViewModel keeps no counter to recognise stale answers.
+  Whether something is loading, waiting, streaming or failed is derived from
+  those values rather than written by each action, so an action only records
+  what the user did (sent a prompt, picked a conversation, pressed Retry).
+  The values are not yet a stable API.
+- **Tests on fake time.** Every test installs a `FakeAsyncContext` and moves
+  the clock itself; none sleeps. The unit tests decide the order in which a
+  mock's answers arrive (an older transcript after a newer one, a stopped
+  reply that keeps arriving), which is how they show that a replaced answer
+  never reaches the screen.
+
 In the editor (`just editor-serve`, then Pages → "Conversation App / Pages")
 each story is an editor state from `conversation_app/editor_states.nim`:
 typical data under instant, 4G and slow-3G connections, empty, large (500

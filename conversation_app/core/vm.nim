@@ -1,9 +1,21 @@
 ## conversation_app/core/vm.nim — the conversation app's ViewModel.
 ##
-## The ViewModel holds the screen's state as signals and reaches the outside
-## world only through the `ConversationServices` it is given (see
-## `services.nim` for which implementation runs where). It never sleeps,
-## never builds fixture data and never knows whether a network is simulated.
+## The ViewModel holds the screen's state and reaches the outside world only
+## through the `ConversationServices` it is given (see `services.nim` for
+## which implementation runs where). It never sleeps, never builds fixture
+## data and never knows whether a network is simulated.
+##
+## Every answer it waits for is an async value (`isonim/services/async_value`):
+## the first screen, the rest of the list, the selected conversation's
+## transcript and the reply to the last prompt. Each takes its question from
+## what the user's actions write (that a load was started, which
+## conversation was chosen, which prompt was sent) and calls one service
+## operation for it. When a question is replaced (another conversation is
+## chosen, Retry is pressed, the reply is stopped), the async value drops the
+## old answer and cancels its call, so the ViewModel keeps no counter to tell
+## a current answer from a stale one. Everything the View reads (`phase`,
+## `transcript`, `replyPhase`, ...) is derived from those values, so no
+## action writes a phase or a loading flag by hand.
 ##
 ## How it keeps the screen useful while data is on its way:
 ##
@@ -14,22 +26,29 @@
 ##   typing indicator.
 ## - *Batching.* The first screen comes from one call, `loadInitialScreen`,
 ##   which returns the first page of the list and the first conversation's
-##   transcript together: one round trip before both can show, not two.
+##   transcript together: one round trip before both can show, not two. The
+##   transcript that came with it is shown at once (a known answer), not
+##   fetched again.
 ## - *Initial screen first, then backfill.* Only `pageSize` conversations
 ##   are requested up front; the rest of the list is fetched afterwards in
-##   pages of `backfillPageSize` while the user can already read and type.
+##   pages of `backfillPageSize`, as one stream of pages, while the user can
+##   already read and type.
 ## - *Streaming.* The reply to a prompt is a stream; `replyText` grows with
 ##   each increment and the View shows it as it grows. `cancelReply` stops it.
 ## - *Readiness marks.* `readiness` records, per load, when the conversation
 ##   list and the transcript first show real data and when they are
 ##   complete; `replyReadiness` does the same for each reply. Tests, the
 ##   editor and measurement tools read them.
+##
+## The View reads the state with `val`, which subscribes the reading effect
+## to it; outside a reactive scope (an action, a test, a tool) `val` reads
+## without subscribing.
 
-import std/strutils
+import std/[options, sequtils, strutils]
 
 import isonim/viewmodel
 import isonim/core/[signals, computation, batch]
-import isonim/services/readiness
+import isonim/services/[readiness, async_value]
 
 import ./services
 
@@ -45,6 +64,24 @@ type
     streaming ## Increments arriving.
     failed    ## The reply broke off; `replyError` says why.
 
+  Prompt = object
+    ## A question to the assistant. `at`, the prompt's place in the
+    ## transcript, is what makes the same text sent again a new question:
+    ## the transcript grows with every prompt sent.
+    conversationId: string
+    text: string
+    at: int
+
+  Backfill = object
+    ## Where the rest of the list starts, after the first screen.
+    offset, total: int
+
+  Created = object
+    ## A conversation the user created, with how many pages of the list
+    ## had been read then: a page read after it counts it in its total.
+    summary: ConversationSummary
+    pagesBefore: int
+
   ConversationVM* = ref object of ViewModel
     services: ConversationServices
     pageSize*: int
@@ -52,27 +89,38 @@ type
     readiness*: ReadinessMarks       ## Elements "conversations" and "transcript".
     replyReadiness*: ReadinessMarks  ## Element "reply", one load per prompt.
 
-    phase*: Signal[LoadPhase]
-    loadError*: Signal[string]
-    conversations*: Signal[seq[ConversationSummary]]
-    totalConversations*: Signal[int]
-    backfilling*: Signal[bool]
-    selectedId*: Signal[string]
-    transcriptLoading*: Signal[bool]
-    transcript*: Signal[seq[Message]]
-    transcriptError*: Signal[string]
+    # What the user's actions write; the questions are derived from them.
+    started: Signal[bool]            ## A load was started.
+    chosen: Signal[string]           ## The conversation picked; "" for the first.
+    created: Signal[seq[Created]]    ## Newest first, since the last load.
+    createError: Signal[string]
+    prompt: Signal[Option[Prompt]]   ## The prompt whose reply is wanted.
     draft*: Signal[string]
-    replyPhase*: Signal[ReplyPhase]
-    replyText*: Signal[string]
-    replyError*: Signal[string]
+    knownTranscript: Option[(string, seq[Message])]
+      ## A transcript that came with the first screen, until it is shown.
 
+    # The answers.
+    screen: AsyncValue[InitialScreen]
+    backfill: AsyncValue[seq[ConversationPage]]
+    messages: AsyncValue[seq[Message]]
+    reply: AsyncValue[seq[string]]
+
+    # What the View reads.
+    phase*: Memo[LoadPhase]
+    loadError*: Memo[string]
+    conversations*: Memo[seq[ConversationSummary]]
+    totalConversations*: Memo[int]
+    backfilling*: Memo[bool]
+    selectedId*: Memo[string]
+    transcriptLoading*: Memo[bool]
+    transcript*: Memo[seq[Message]]
+    transcriptError*: Memo[string]
+    replyPhase*: Memo[ReplyPhase]
+    replyText*: Memo[string]
+    replyError*: Memo[string]
     placeholderRows*: Memo[int]   ## Skeleton rows the list shows now.
     remaining*: Memo[int]         ## Conversations not yet in the list.
     canSend*: Memo[bool]
-
-    loadGeneration: int
-    transcriptGeneration: int
-    reply: StreamSubscription
 
 const
   DefaultPageSize* = 20
@@ -82,67 +130,30 @@ const
 # Internals
 # ---------------------------------------------------------------------------
 
-proc selectedIndex(vm: ConversationVM): int =
-  let id = vm.selectedId.value
-  for i, c in vm.conversations.value:
-    if c.id == id: return i
-  -1
-
-proc refreshSelectedSummary(vm: ConversationVM) =
-  ## Keep the list row of the selected conversation in step with its
-  ## transcript (count and preview), as the next list read would.
-  let i = vm.selectedIndex
-  if i < 0: return
-  var rows = vm.conversations.value
-  let msgs = vm.transcript.value
-  rows[i].messageCount = msgs.len
-  rows[i].preview = (if msgs.len > 0: previewOf(msgs[^1].text) else: "")
-  vm.conversations.val = rows
-
-proc stopReply(vm: ConversationVM) =
-  if vm.reply != nil:
-    vm.reply.cancel()
-    vm.reply = nil
-  vm.replyText.val = ""
-  vm.replyError.val = ""
-  vm.replyPhase.val = ReplyPhase.idle
-
-proc backfill(vm: ConversationVM; generation: int) =
-  ## Fetch the next page after what the list holds, until it is complete.
-  if generation != vm.loadGeneration: return
-  let have = vm.conversations.value.len
-  if have >= vm.totalConversations.value:
-    vm.backfilling.val = false
-    vm.readiness.markComplete("conversations")
-    return
-  vm.backfilling.val = true
-
-  proc arrived(page: ConversationPage) =
-    if generation != vm.loadGeneration: return
-    var rows = vm.conversations.value
-    # Only rows not already present: a conversation created meanwhile
-    # shifts the server's offsets by one.
-    for item in page.items:
-      var known = false
-      for r in rows:
-        if r.id == item.id:
-          known = true
-          break
-      if not known: rows.add item
-    let total = if page.items.len == 0: rows.len else: max(page.total, rows.len)
-    batch proc() =
-      vm.conversations.val = rows
-      vm.totalConversations.val = total
-    vm.backfill(generation)
-
-  proc failed(message: string) =
-    if generation != vm.loadGeneration: return
-    # The first screen is already usable; a failed backfill leaves the
-    # list short, which `remaining` shows.
-    vm.backfilling.val = false
-
-  vm.services.loadConversations(have, vm.backfillPageSize).onComplete(
-    arrived, failed)
+proc pagesFrom(vm: ConversationVM; start: Backfill):
+    ServiceStream[ConversationPage] =
+  ## The rest of the list, page after page, as one stream. Cancelling it (a
+  ## new load) stops the paging: the page in flight is dropped and no
+  ## further page is asked for.
+  newServiceStream[ConversationPage](proc(e: StreamEmitter[ConversationPage]) =
+    var have = start.offset
+    var total = start.total
+    proc next() =
+      if have >= total:
+        e.finish()
+        return
+      vm.services.loadConversations(have, vm.backfillPageSize).onComplete(
+        proc(page: ConversationPage) =
+          e.emit(page)
+          if not e.isActive: return
+          if page.items.len == 0:
+            e.finish()
+            return
+          have += page.items.len
+          total = page.total
+          next(),
+        proc(message: string) = e.fail(message))
+    next())
 
 # ---------------------------------------------------------------------------
 # Actions
@@ -150,146 +161,71 @@ proc backfill(vm: ConversationVM; generation: int) =
 
 proc load*(vm: ConversationVM) =
   ## Load the first screen (one batched call), then backfill the list.
-  ## Calling it again (Retry) starts a new load; responses to an older load
-  ## are ignored.
-  inc vm.loadGeneration
-  let generation = vm.loadGeneration
-  vm.stopReply()
+  ## Calling it again (Retry) asks for the first screen again; an answer to
+  ## an earlier load is never shown.
   vm.readiness.beginLoad()
   batch proc() =
-    vm.phase.val = LoadPhase.loading
-    vm.loadError.val = ""
-    vm.backfilling.val = false
-
-  proc arrived(screen: InitialScreen) =
-    if generation != vm.loadGeneration: return
-    let items = screen.conversations.items
-    batch proc() =
-      vm.conversations.val = items
-      vm.totalConversations.val = screen.conversations.total
-      vm.selectedId.val = (if items.len > 0: items[0].id else: "")
-      vm.transcript.val = screen.transcript
-      vm.transcriptLoading.val = false
-      vm.transcriptError.val = ""
-      vm.phase.val = LoadPhase.ready
-    vm.readiness.markFirst("conversations")
-    vm.readiness.markComplete("transcript")
-    vm.backfill(generation)
-
-  proc failed(message: string) =
-    if generation != vm.loadGeneration: return
-    batch proc() =
-      vm.loadError.val = message
-      vm.phase.val = LoadPhase.failed
-
-  vm.services.loadInitialScreen(vm.pageSize).onComplete(arrived, failed)
+    vm.prompt.val = none(Prompt)
+    vm.chosen.val = ""
+    vm.created.val = @[]
+    vm.createError.val = ""
+    if not vm.started.value: vm.started.val = true
+    else: vm.screen.refresh(pending = true)
 
 proc select*(vm: ConversationVM; conversationId: string) =
   ## Show another conversation. A reply still streaming is cancelled.
-  if conversationId == vm.selectedId.value and
-      not vm.transcriptLoading.value: return
-  vm.stopReply()
-  inc vm.transcriptGeneration
-  let generation = vm.transcriptGeneration
+  if untrack(proc(): bool =
+      conversationId == vm.selectedId.val and not vm.transcriptLoading.val):
+    return
   batch proc() =
-    vm.selectedId.val = conversationId
-    vm.transcript.val = @[]
-    vm.transcriptError.val = ""
-    vm.transcriptLoading.val = true
-
-  proc arrived(messages: seq[Message]) =
-    if generation != vm.transcriptGeneration: return
-    batch proc() =
-      vm.transcript.val = messages
-      vm.transcriptLoading.val = false
-
-  proc failed(message: string) =
-    if generation != vm.transcriptGeneration: return
-    batch proc() =
-      vm.transcriptError.val = message
-      vm.transcriptLoading.val = false
-
-  vm.services.loadTranscript(conversationId).onComplete(arrived, failed)
+    vm.prompt.val = none(Prompt)
+    vm.chosen.val = conversationId
 
 proc setDraft*(vm: ConversationVM; text: string) =
   vm.draft.val = text
 
 proc send*(vm: ConversationVM) =
-  ## Send the draft as a prompt and stream the reply into `replyText`. When
-  ## the reply is complete it joins the transcript.
+  ## Send the draft as a prompt and stream the reply into `replyText`. The
+  ## prompt joins the transcript at once; the reply joins it when complete.
   if not untrack(proc(): bool = vm.canSend.val): return
   let text = vm.draft.value.strip
-  let conversationId = vm.selectedId.value
-  let sentIn = vm.transcriptGeneration
-  var shown = vm.transcript.value
-  shown.add Message(id: -(shown.len + 1), role: Role.user, text: text)
+  let conversationId = untrack(proc(): string = vm.selectedId.val)
+  var shown = untrack(proc(): seq[Message] = vm.transcript.val)
+  let at = shown.len
+  shown.add Message(id: -(at + 1), role: Role.user, text: text)
   vm.replyReadiness.beginLoad()
   batch proc() =
     vm.draft.val = ""
-    vm.transcript.val = shown
-    vm.replyText.val = ""
-    vm.replyError.val = ""
-    vm.replyPhase.val = ReplyPhase.waiting
-  vm.refreshSelectedSummary()
-
-  proc chunkArrived(chunk: string) =
-    if sentIn != vm.transcriptGeneration: return
-    batch proc() =
-      vm.replyText.val = vm.replyText.value & chunk
-      vm.replyPhase.val = ReplyPhase.streaming
-    vm.replyReadiness.markFirst("reply")
-
-  proc done() =
-    if sentIn != vm.transcriptGeneration: return
-    vm.reply = nil
-    var msgs = vm.transcript.value
-    msgs.add Message(id: -(msgs.len + 1), role: Role.assistant,
-      text: vm.replyText.value)
-    batch proc() =
-      vm.transcript.val = msgs
-      vm.replyText.val = ""
-      vm.replyPhase.val = ReplyPhase.idle
-    vm.refreshSelectedSummary()
-    vm.replyReadiness.markComplete("reply")
-
-  proc failed(message: string) =
-    if sentIn != vm.transcriptGeneration: return
-    vm.reply = nil
-    batch proc() =
-      vm.replyError.val = message
-      vm.replyPhase.val = ReplyPhase.failed
-
-  vm.reply = vm.services.sendPrompt(conversationId, text).subscribe(
-    chunkArrived, done, failed)
+    vm.messages.mutate(shown)
+    vm.prompt.val = some(Prompt(conversationId: conversationId, text: text,
+                                at: at))
 
 proc cancelReply*(vm: ConversationVM) =
   ## Stop the reply being streamed; what arrived so far is discarded, as the
   ## service does not record a cancelled reply.
-  vm.stopReply()
+  vm.prompt.val = none(Prompt)
 
 proc dismissReplyError*(vm: ConversationVM) =
-  vm.stopReply()
+  vm.prompt.val = none(Prompt)
 
 proc newConversation*(vm: ConversationVM; title = "") =
   ## Create a conversation and show it at the top of the list.
   proc created(summary: ConversationSummary) =
-    vm.stopReply()
-    inc vm.transcriptGeneration
-    var rows = vm.conversations.value
-    rows.insert(summary, 0)
+    # Its transcript is known to be empty: shown without a fetch.
+    vm.knownTranscript = some((summary.id, newSeq[Message]()))
+    let entry = Created(summary: summary, pagesBefore: vm.backfill.value.len)
     batch proc() =
-      vm.conversations.val = rows
-      vm.totalConversations.val = vm.totalConversations.value + 1
-      vm.selectedId.val = summary.id
-      vm.transcript.val = @[]
-      vm.transcriptLoading.val = false
-      vm.transcriptError.val = ""
-      vm.phase.val = LoadPhase.ready
+      vm.prompt.val = none(Prompt)
+      vm.created.val = @[entry] & vm.created.value
+      vm.createError.val = ""
+      vm.chosen.val = summary.id
 
   proc failed(message: string) =
-    vm.loadError.val = message
+    vm.createError.val = message
 
-  vm.services.createConversation(title).onComplete(created, failed)
+  # Owned: an answer that arrives after the ViewModel is disposed writes
+  # nothing.
+  vm.own(vm.services.createConversation(title), created, failed)
 
 # ---------------------------------------------------------------------------
 # Construction
@@ -308,20 +244,144 @@ proc newConversationVM*(services: ConversationServices;
       backfillPageSize: backfillPageSize,
       readiness: newReadinessMarks("conversation:"),
       replyReadiness: newReadinessMarks("conversation:"),
-      phase: createSignal(LoadPhase.loading),
-      loadError: createSignal(""),
-      conversations: createSignal[seq[ConversationSummary]](@[]),
-      totalConversations: createSignal(0),
-      backfilling: createSignal(false),
-      selectedId: createSignal(""),
-      transcriptLoading: createSignal(false),
-      transcript: createSignal[seq[Message]](@[]),
-      transcriptError: createSignal(""),
+      started: createSignal(false),
+      chosen: createSignal(""),
+      created: createSignal[seq[Created]](@[]),
+      createError: createSignal(""),
+      prompt: createSignal(none(Prompt)),
       draft: createSignal(""),
-      replyPhase: createSignal(ReplyPhase.idle),
-      replyText: createSignal(""),
-      replyError: createSignal(""),
       disposeProc: dispose)
+
+    # The first screen: the list's first page and the first transcript.
+    vm.screen = createAsync(
+      proc(): Option[int] =
+        if vm.started.val: some(vm.pageSize) else: none(int),
+      proc(size: Option[int]): PlatformFuture[InitialScreen] =
+        services.loadInitialScreen(size.get),
+      onDone = proc(size: Option[int]; s: InitialScreen) =
+        let items = s.conversations.items
+        if items.len > 0 and vm.chosen.value.len == 0:
+          # The first conversation is about to be shown with this transcript.
+          vm.knownTranscript = some((items[0].id, s.transcript))
+        vm.readiness.markFirst("conversations")
+        vm.readiness.markComplete("transcript"))
+    vm.phase = createMemo(proc(): LoadPhase =
+      # A conversation created meanwhile is a screen the user can use.
+      if vm.screen.ready or vm.created.val.len > 0: LoadPhase.ready
+      elif vm.screen.status == AsyncStatus.failed: LoadPhase.failed
+      else: LoadPhase.loading)
+    vm.loadError = createMemo(proc(): string =
+      if vm.createError.val.len > 0: vm.createError.val
+      else: vm.screen.error)
+
+    # The rest of the list, once the first screen is there. A new load makes
+    # the question `none` (the old paging is cancelled) and then a new one.
+    vm.backfill = createAsyncStream(
+      proc(): Option[Backfill] =
+        if not vm.screen.ready: return none(Backfill)
+        let page = vm.screen.val.conversations
+        some(Backfill(offset: page.items.len, total: page.total)),
+      proc(b: Option[Backfill]): ServiceStream[ConversationPage] =
+        vm.pagesFrom(b.get),
+      marks = vm.readiness, element = "conversations")
+    vm.backfilling = createMemo(proc(): bool =
+      vm.backfill.loading or vm.backfill.pending or
+        (vm.backfill.ready and not vm.backfill.done))
+
+    vm.selectedId = createMemo(proc(): string =
+      if vm.chosen.val.len > 0: return vm.chosen.val
+      if not vm.screen.ready: return ""
+      let items = vm.screen.val.conversations.items
+      if items.len > 0: items[0].id else: "")
+
+    # The selected conversation's transcript.
+    vm.messages = createAsync(
+      proc(): Option[string] =
+        let id = vm.selectedId.val
+        if vm.phase.val != LoadPhase.loading and id.len > 0: some(id)
+        else: none(string),
+      proc(id: Option[string]): PlatformFuture[seq[Message]] =
+        services.loadTranscript(id.get),
+      known = proc(id: Option[string]): Option[seq[Message]] =
+        # Shown once: reopening the conversation later reads it again.
+        if vm.knownTranscript.isSome and vm.knownTranscript.get[0] == id.get:
+          result = some(vm.knownTranscript.get[1])
+          vm.knownTranscript.reset())
+    vm.transcriptLoading = createMemo(proc(): bool =
+      vm.messages.loading or vm.messages.pending)
+    vm.transcript = createMemo(proc(): seq[Message] =
+      # Only the selected conversation's own messages, never another's held
+      # while its transcript loads or after it failed.
+      if vm.messages.ready: vm.messages.val else: @[])
+    vm.transcriptError = createMemo(proc(): string = vm.messages.error)
+
+    # The reply to the last prompt. When it is complete it joins the
+    # transcript and the reply ends, in the same frame.
+    vm.reply = createAsyncStream(
+      proc(): Option[Prompt] = vm.prompt.val,
+      proc(p: Option[Prompt]): ServiceStream[string] =
+        services.sendPrompt(p.get.conversationId, p.get.text),
+      marks = vm.replyReadiness, element = "reply",
+      onDone = proc(p: Option[Prompt]; chunks: seq[string]) =
+        var msgs = vm.messages.value
+        msgs.add Message(id: -(msgs.len + 1), role: Role.assistant,
+                         text: chunks.join)
+        vm.messages.mutate(msgs)
+        vm.prompt.val = none(Prompt))
+    vm.replyPhase = createMemo(proc(): ReplyPhase =
+      case vm.reply.status
+      of AsyncStatus.idle: ReplyPhase.idle
+      of AsyncStatus.loading, AsyncStatus.pending: ReplyPhase.waiting
+      of AsyncStatus.ready:
+        (if vm.reply.done: ReplyPhase.idle else: ReplyPhase.streaming)
+      of AsyncStatus.failed: ReplyPhase.failed)
+    vm.replyText = createMemo(proc(): string =
+      # The reply to the prompt sent last; an earlier reply's text is not
+      # shown while the next one is awaited.
+      if vm.reply.status in {AsyncStatus.ready, AsyncStatus.failed}:
+        vm.reply.val.join
+      else: "")
+    vm.replyError = createMemo(proc(): string = vm.reply.error)
+
+    vm.conversations = createMemo(proc(): seq[ConversationSummary] =
+      var rows: seq[ConversationSummary]
+      proc add(c: ConversationSummary) =
+        # Each row once: a conversation created meanwhile shifts the
+        # service's offsets by one, so a page can repeat a row.
+        for r in rows:
+          if r.id == c.id: return
+        rows.add c
+      for c in vm.created.val: add c.summary
+      if vm.phase.val != LoadPhase.loading:
+        for c in vm.screen.val.conversations.items: add c
+        for page in vm.backfill.val:
+          for c in page.items: add c
+      # The selected row follows its transcript, as the next read would.
+      if vm.messages.ready:
+        let id = vm.selectedId.val
+        let msgs = vm.messages.val
+        for r in rows.mitems:
+          if r.id == id:
+            r.messageCount = msgs.len
+            r.preview = (if msgs.len > 0: previewOf(msgs[^1].text) else: "")
+      rows)
+    vm.totalConversations = createMemo(proc(): int =
+      let pages = vm.backfill.val
+      let rows = vm.conversations.val.len
+      if pages.len > 0 and pages[^1].items.len == 0:
+        # The service had nothing more: the list is complete.
+        return rows
+      var total =
+        if pages.len > 0: pages[^1].total
+        else: vm.screen.val.conversations.total
+      let first = vm.screen.val.conversations.items
+      for c in vm.created.val:
+        # Counted by no total yet: no page was read after it, and the first
+        # screen was answered before it existed.
+        if c.pagesBefore >= pages.len and
+            not first.anyIt(it.id == c.summary.id):
+          inc total
+      max(total, rows))
     vm.placeholderRows = createMemo(proc(): int =
       if vm.phase.val == LoadPhase.loading: min(vm.pageSize, 6) else: 0)
     vm.remaining = createMemo(proc(): int =
