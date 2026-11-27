@@ -265,6 +265,29 @@ suite "ConversationVM over mocks":
       vm.setDraft("first prompt")
       check vm.canSend.val
 
+  test "an earlier transcript that answers late is never shown":
+    withFakeTime:
+      let m = MockServices()
+      let vm = newConversationVM(m.services)
+      m.initial[0].resolve(screen(3, 20))
+      ctx.step(1)
+      vm.select("c1")
+      vm.select("c2")
+      check m.calls[^2 .. ^1] == @["transcript c1", "transcript c2"]
+      m.transcripts[1].resolve(@[Message(id: 2, role: Role.user, text: "two")])
+      ctx.step(1)
+      check vm.selectedId.val == "c2"
+      check vm.transcript.val.len == 1
+      check vm.transcript.val[0].text == "two"
+      # The answer to the replaced question arrives last and changes nothing.
+      m.transcripts[0].resolve(@[Message(id: 1, role: Role.user, text: "one"),
+                                 Message(id: 3, role: Role.user, text: "x")])
+      ctx.step(1)
+      check vm.transcript.val.len == 1
+      check vm.transcript.val[0].text == "two"
+      check not vm.transcriptLoading.val
+      check vm.conversations.val[2].messageCount == 1
+
   test "a stopped reply that keeps arriving never shows beside the next one":
     withFakeTime:
       let m = MockServices(repliesIgnoreCancel: true)

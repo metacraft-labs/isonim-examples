@@ -206,6 +206,8 @@ proc select*(vm: ConversationVM; conversationId: string) =
     batch proc() =
       vm.transcript.val = messages
       vm.transcriptLoading.val = false
+    # Its row's count and preview follow the transcript just read.
+    vm.refreshSelectedSummary()
 
   proc failed(message: string) =
     if generation != vm.transcriptGeneration: return
