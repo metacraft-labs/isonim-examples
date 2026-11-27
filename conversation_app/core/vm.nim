@@ -25,7 +25,7 @@
 ##   complete; `replyReadiness` does the same for each reply. Tests, the
 ##   editor and measurement tools read them.
 
-import std/strutils
+import std/[sequtils, strutils]
 
 import isonim/viewmodel
 import isonim/core/[signals, computation, batch]
@@ -73,6 +73,7 @@ type
     loadGeneration: int
     transcriptGeneration: int
     replyGeneration: int   ## Bumped when a reply is stopped.
+    createdRows: seq[ConversationSummary]  ## Created since the load began.
     reply: StreamSubscription
 
 const
@@ -159,6 +160,7 @@ proc load*(vm: ConversationVM) =
   inc vm.loadGeneration
   let generation = vm.loadGeneration
   vm.stopReply()
+  vm.createdRows = @[]
   vm.readiness.beginLoad()
   batch proc() =
     vm.phase.val = LoadPhase.loading
@@ -167,14 +169,24 @@ proc load*(vm: ConversationVM) =
 
   proc arrived(screen: InitialScreen) =
     if generation != vm.loadGeneration: return
-    let items = screen.conversations.items
+    var items = screen.conversations.items
+    var total = screen.conversations.total
+    # Conversations created while the screen was on its way stay first, and
+    # stay selected; one the screen does not list is not in its total.
+    let keep = vm.createdRows.len > 0
+    for i in countdown(vm.createdRows.high, 0):
+      let c = vm.createdRows[i]
+      if not items.anyIt(it.id == c.id):
+        items.insert(c, 0)
+        inc total
     batch proc() =
       vm.conversations.val = items
-      vm.totalConversations.val = screen.conversations.total
-      vm.selectedId.val = (if items.len > 0: items[0].id else: "")
-      vm.transcript.val = screen.transcript
-      vm.transcriptLoading.val = false
-      vm.transcriptError.val = ""
+      vm.totalConversations.val = total
+      if not keep:
+        vm.selectedId.val = (if items.len > 0: items[0].id else: "")
+        vm.transcript.val = screen.transcript
+        vm.transcriptLoading.val = false
+        vm.transcriptError.val = ""
       vm.phase.val = LoadPhase.ready
     vm.readiness.markFirst("conversations")
     vm.readiness.markComplete("transcript")
@@ -281,6 +293,7 @@ proc newConversation*(vm: ConversationVM; title = "") =
   proc created(summary: ConversationSummary) =
     vm.stopReply()
     inc vm.transcriptGeneration
+    vm.createdRows.insert(summary, 0)
     var rows = vm.conversations.value
     rows.insert(summary, 0)
     batch proc() =

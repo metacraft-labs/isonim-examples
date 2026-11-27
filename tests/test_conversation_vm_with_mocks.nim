@@ -320,3 +320,38 @@ suite "ConversationVM over mocks":
       var texts: seq[string]
       for msg in vm.transcript.val: texts.add msg.text
       check texts == @["hello", "hi", "first", "second", "New answer"]
+
+  test "a conversation created while the first screen loads stays listed and selected":
+    withFakeTime:
+      let m = MockServices()
+      let vm = newConversationVM(m.services)
+      vm.newConversation("Ideas")
+      m.creates[0].resolve(ConversationSummary(id: "n1", title: "Ideas"))
+      ctx.step(1)
+      check vm.phase.val == LoadPhase.ready
+      check vm.selectedId.val == "n1"
+      # The first screen was read before the conversation existed, so it
+      # does not list it, and its total does not count it.
+      m.initial[0].resolve(screen(3, 20))
+      ctx.step(1)
+      var ids: seq[string]
+      for c in vm.conversations.val: ids.add c.id
+      check ids == @["n1", "c0", "c1", "c2"]
+      check vm.totalConversations.val == 4
+      check vm.remaining.val == 0
+      check vm.selectedId.val == "n1"
+      check vm.transcript.val.len == 0
+      check not vm.transcriptLoading.val
+      # Retry: the new screen lists the conversation; it is counted once.
+      vm.load()
+      check m.initial.len == 2
+      m.initial[1].resolve(InitialScreen(
+        conversations: ConversationPage(
+          items: @[ConversationSummary(id: "n1", title: "Ideas")] &
+            summaries(0, 3),
+          total: 4)))
+      ctx.step(1)
+      ids.setLen 0
+      for c in vm.conversations.val: ids.add c.id
+      check ids == @["n1", "c0", "c1", "c2"]
+      check vm.totalConversations.val == 4
