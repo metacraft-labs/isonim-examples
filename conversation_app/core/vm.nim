@@ -180,6 +180,8 @@ proc load*(vm: ConversationVM) =
       if not items.anyIt(it.id == c.id):
         items.insert(c, 0)
         inc total
+    # The screen's transcript replaces one asked for before it arrived.
+    if not keep: inc vm.transcriptGeneration
     batch proc() =
       vm.conversations.val = items
       vm.totalConversations.val = total

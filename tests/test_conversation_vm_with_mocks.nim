@@ -405,3 +405,25 @@ suite "ConversationVM over mocks":
       var texts: seq[string]
       for msg in vm3.transcript.val: texts.add msg.text
       check texts == @["hello", "hi", "again"]
+
+  test "a transcript asked before a Retry's screen arrives is not shown":
+    withFakeTime:
+      let m = MockServices()
+      let vm = newConversationVM(m.services)
+      m.initial[0].resolve(screen(3, 20))
+      ctx.step(1)
+      vm.select("c1")
+      check m.calls[^1] == "transcript c1"
+      vm.load()
+      m.initial[1].resolve(screen(3, 20))
+      ctx.step(1)
+      check vm.selectedId.val == "c0"
+      check vm.transcript.val.len == 2
+      # The transcript asked for before the Retry answers last.
+      m.transcripts[0].resolve(@[Message(id: 7, role: Role.user, text: "late")])
+      ctx.step(1)
+      check vm.selectedId.val == "c0"
+      var texts: seq[string]
+      for msg in vm.transcript.val: texts.add msg.text
+      check texts == @["hello", "hi"]
+      check not vm.transcriptLoading.val
