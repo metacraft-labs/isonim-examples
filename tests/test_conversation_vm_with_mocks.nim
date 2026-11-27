@@ -6,6 +6,14 @@
 ## its state in between: placeholders before the first response, the batched
 ## first screen, backfill page by page, a reply rendered increment by
 ## increment, cancellation, failures, and the readiness marks.
+##
+## Why a mock and not the real service: the tests need to decide the order
+## in which answers arrive (an older transcript after a newer one, a reply
+## that keeps arriving after it was replaced), which a real service on a
+## simulated network does not let a test choose. For the same reason the
+## mock can hand out reply streams that ignore cancellation, standing for
+## increments already on the wire when the ViewModel stopped wanting them:
+## the ViewModel must not show them however the producer behaves.
 
 import std/[strutils, unittest]
 
@@ -22,6 +30,8 @@ type
     creates: seq[Deferred[ConversationSummary]]
     replies: seq[StreamEmitter[string]]
     replyCancelled: int
+    repliesIgnoreCancel: bool       ## Replies keep coming after a cancel.
+    lateReplies: seq[StreamSink[string]]
 
 proc services(m: MockServices): ConversationServices =
   ConversationServices(
@@ -47,6 +57,13 @@ proc services(m: MockServices): ConversationServices =
       d.future,
     sendPrompt: proc(id, text: string): ServiceStream[string] =
       m.calls.add "send " & id & " " & text
+      if m.repliesIgnoreCancel:
+        # A producer that delivers to the sink whatever the subscriber
+        # does: its cancel is recorded and has no other effect.
+        return proc(sink: StreamSink[string]): StreamSubscription =
+          m.lateReplies.add sink
+          result = StreamSubscription()
+          result.onCancel(proc() = inc m.replyCancelled)
       newServiceStream[string](proc(e: StreamEmitter[string]) =
         m.replies.add e
         e.onCancel(proc() = inc m.replyCancelled)))
@@ -247,3 +264,36 @@ suite "ConversationVM over mocks":
       check vm.selectedId.value == "n1"
       vm.setDraft("first prompt")
       check vm.canSend.val
+
+  test "a stopped reply that keeps arriving never shows beside the next one":
+    withFakeTime:
+      let m = MockServices(repliesIgnoreCancel: true)
+      let vm = newConversationVM(m.services)
+      m.initial[0].resolve(screen(1, 20))
+      ctx.step(1)
+      vm.setDraft("first")
+      vm.send()
+      m.lateReplies[0].onChunk("Old ")
+      check vm.replyText.val == "Old "
+      vm.cancelReply()
+      check m.replyCancelled == 1
+      vm.setDraft("second")
+      vm.send()
+      check m.calls[^1] == "send c0 second"
+      check vm.replyPhase.val == ReplyPhase.waiting
+      check vm.replyText.val == ""
+      # The stopped reply's next increment and end arrive after the new
+      # prompt was sent.
+      m.lateReplies[0].onChunk("news")
+      check vm.replyPhase.val == ReplyPhase.waiting
+      check vm.replyText.val == ""
+      m.lateReplies[1].onChunk("New")
+      m.lateReplies[0].onDone()
+      check vm.replyPhase.val == ReplyPhase.streaming
+      check vm.replyText.val == "New"
+      m.lateReplies[1].onChunk(" answer")
+      m.lateReplies[1].onDone()
+      check vm.replyPhase.val == ReplyPhase.idle
+      var texts: seq[string]
+      for msg in vm.transcript.val: texts.add msg.text
+      check texts == @["hello", "hi", "first", "second", "New answer"]

@@ -72,6 +72,7 @@ type
 
     loadGeneration: int
     transcriptGeneration: int
+    replyGeneration: int   ## Bumped when a reply is stopped.
     reply: StreamSubscription
 
 const
@@ -100,6 +101,9 @@ proc refreshSelectedSummary(vm: ConversationVM) =
   vm.conversations.val = rows
 
 proc stopReply(vm: ConversationVM) =
+  # A stopped stream can still deliver what was already on its way; the
+  # reply's callbacks drop it.
+  inc vm.replyGeneration
   if vm.reply != nil:
     vm.reply.cancel()
     vm.reply = nil
@@ -220,7 +224,7 @@ proc send*(vm: ConversationVM) =
   if not untrack(proc(): bool = vm.canSend.val): return
   let text = vm.draft.value.strip
   let conversationId = vm.selectedId.value
-  let sentIn = vm.transcriptGeneration
+  let sent = vm.replyGeneration
   var shown = vm.transcript.value
   shown.add Message(id: -(shown.len + 1), role: Role.user, text: text)
   vm.replyReadiness.beginLoad()
@@ -233,14 +237,14 @@ proc send*(vm: ConversationVM) =
   vm.refreshSelectedSummary()
 
   proc chunkArrived(chunk: string) =
-    if sentIn != vm.transcriptGeneration: return
+    if sent != vm.replyGeneration: return
     batch proc() =
       vm.replyText.val = vm.replyText.value & chunk
       vm.replyPhase.val = ReplyPhase.streaming
     vm.replyReadiness.markFirst("reply")
 
   proc done() =
-    if sentIn != vm.transcriptGeneration: return
+    if sent != vm.replyGeneration: return
     vm.reply = nil
     var msgs = vm.transcript.value
     msgs.add Message(id: -(msgs.len + 1), role: Role.assistant,
@@ -253,7 +257,7 @@ proc send*(vm: ConversationVM) =
     vm.replyReadiness.markComplete("reply")
 
   proc failed(message: string) =
-    if sentIn != vm.transcriptGeneration: return
+    if sent != vm.replyGeneration: return
     vm.reply = nil
     batch proc() =
       vm.replyError.val = message
