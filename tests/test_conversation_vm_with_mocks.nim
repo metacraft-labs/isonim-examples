@@ -355,3 +355,53 @@ suite "ConversationVM over mocks":
       for c in vm.conversations.val: ids.add c.id
       check ids == @["n1", "c0", "c1", "c2"]
       check vm.totalConversations.val == 4
+
+  test "answers that arrive after dispose write nothing and the reply is cancelled":
+    withFakeTime:
+      # The first screen.
+      let m = MockServices()
+      let vm = newConversationVM(m.services)
+      vm.dispose()
+      m.initial[0].resolve(screen(3, 20))
+      ctx.step(1)
+      check vm.phase.val == LoadPhase.loading
+      check vm.conversations.val.len == 0
+      check m.pages.len == 0
+      # A page of the backfill, a transcript and a created conversation.
+      let m2 = MockServices()
+      let vm2 = newConversationVM(m2.services, pageSize = 2,
+                                  backfillPageSize = 3)
+      m2.initial[0].resolve(screen(7, 2))
+      ctx.step(1)
+      vm2.select("c1")
+      vm2.newConversation("Ideas")
+      check m2.calls[1 .. ^1] == @["page 2 3", "transcript c1", "create Ideas"]
+      vm2.dispose()
+      m2.pages[0].resolve(ConversationPage(items: summaries(2, 3), offset: 2,
+                                           total: 7))
+      m2.transcripts[0].resolve(@[Message(id: 9, role: Role.user, text: "x")])
+      m2.creates[0].resolve(ConversationSummary(id: "n1", title: "Ideas"))
+      ctx.step(1)
+      check m2.pages.len == 1
+      check vm2.conversations.val.len == 2
+      check vm2.totalConversations.val == 7
+      check vm2.selectedId.val == "c1"
+      check vm2.transcript.val.len == 0
+      # A reply: the stream is cancelled at the service, and what it still
+      # delivers is not shown.
+      let m3 = MockServices(repliesIgnoreCancel: true)
+      let vm3 = newConversationVM(m3.services)
+      m3.initial[0].resolve(screen(1, 20))
+      ctx.step(1)
+      vm3.setDraft("again")
+      vm3.send()
+      m3.lateReplies[0].onChunk("Par")
+      check vm3.replyText.val == "Par"
+      vm3.dispose()
+      check m3.replyCancelled == 1
+      m3.lateReplies[0].onChunk("tial")
+      m3.lateReplies[0].onDone()
+      check vm3.replyText.val == "Par"
+      var texts: seq[string]
+      for msg in vm3.transcript.val: texts.add msg.text
+      check texts == @["hello", "hi", "again"]

@@ -28,7 +28,7 @@
 import std/[sequtils, strutils]
 
 import isonim/viewmodel
-import isonim/core/[signals, computation, batch]
+import isonim/core/[signals, computation, batch, owner]
 import isonim/services/readiness
 
 import ./services
@@ -74,6 +74,7 @@ type
     transcriptGeneration: int
     replyGeneration: int   ## Bumped when a reply is stopped.
     createdRows: seq[ConversationSummary]  ## Created since the load began.
+    ended: bool            ## Set when the ViewModel is disposed.
     reply: StreamSubscription
 
 const
@@ -291,6 +292,7 @@ proc dismissReplyError*(vm: ConversationVM) =
 proc newConversation*(vm: ConversationVM; title = "") =
   ## Create a conversation and show it at the top of the list.
   proc created(summary: ConversationSummary) =
+    if vm.ended: return
     vm.stopReply()
     inc vm.transcriptGeneration
     vm.createdRows.insert(summary, 0)
@@ -306,6 +308,7 @@ proc newConversation*(vm: ConversationVM; title = "") =
       vm.phase.val = LoadPhase.ready
 
   proc failed(message: string) =
+    if vm.ended: return
     vm.loadError.val = message
 
   vm.services.createConversation(title).onComplete(created, failed)
@@ -341,6 +344,16 @@ proc newConversationVM*(services: ConversationServices;
       replyText: createSignal(""),
       replyError: createSignal(""),
       disposeProc: dispose)
+    onCleanup proc() =
+      # Disposed: every answer still on its way is stale, and the reply
+      # stream is stopped at the service.
+      vm.ended = true
+      inc vm.loadGeneration
+      inc vm.transcriptGeneration
+      inc vm.replyGeneration
+      if vm.reply != nil:
+        vm.reply.cancel()
+        vm.reply = nil
     vm.placeholderRows = createMemo(proc(): int =
       if vm.phase.val == LoadPhase.loading: min(vm.pageSize, 6) else: 0)
     vm.remaining = createMemo(proc(): int =
