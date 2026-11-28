@@ -103,7 +103,7 @@ type
     screen: AsyncValue[InitialScreen]
     backfill: AsyncValue[seq[ConversationPage]]
     messages: AsyncValue[seq[Message]]
-    reply: AsyncValue[seq[string]]
+    reply: AsyncValue[string]        ## The reply's text so far.
 
     # What the View reads.
     phase*: Memo[LoadPhase]
@@ -314,17 +314,20 @@ proc newConversationVM*(services: ConversationServices;
       if vm.messages.ready: vm.messages.val else: @[])
     vm.transcriptError = createMemo(proc(): string = vm.messages.error)
 
-    # The reply to the last prompt. When it is complete it joins the
-    # transcript and the reply ends, in the same frame.
+    # The reply to the last prompt, its increments folded into its text.
+    # When it is complete it joins the transcript and the reply ends, in the
+    # same frame.
     vm.reply = createAsyncStream(
       proc(): Option[Prompt] = vm.prompt.val,
       proc(p: Option[Prompt]): ServiceStream[string] =
         services.sendPrompt(p.get.conversationId, p.get.text),
+      init = proc(p: Option[Prompt]): string = "",
+      fold = proc(text: var string; increment: string) = text.add(increment),
       marks = vm.replyReadiness, element = "reply",
-      onDone = proc(p: Option[Prompt]; chunks: seq[string]) =
+      onDone = proc(p: Option[Prompt]; text: string) =
         var msgs = vm.messages.value
         msgs.add Message(id: -(msgs.len + 1), role: Role.assistant,
-                         text: chunks.join)
+                         text: text)
         vm.messages.mutate(msgs)
         vm.prompt.val = none(Prompt))
     vm.replyPhase = createMemo(proc(): ReplyPhase =
@@ -338,7 +341,7 @@ proc newConversationVM*(services: ConversationServices;
       # The reply to the prompt sent last; an earlier reply's text is not
       # shown while the next one is awaited.
       if vm.reply.status in {AsyncStatus.ready, AsyncStatus.failed}:
-        vm.reply.val.join
+        vm.reply.val
       else: "")
     vm.replyError = createMemo(proc(): string = vm.reply.error)
 
