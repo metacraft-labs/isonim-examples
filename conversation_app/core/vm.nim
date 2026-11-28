@@ -117,7 +117,7 @@ type
       ## `messages` with the sent prompts it does not hold yet.
     sent: Guess[seq[Message]]
       ## The guess for the prompt whose reply is wanted; nil when none.
-    reply: AsyncValue[seq[string]]
+    reply: AsyncValue[string]        ## The reply's text so far.
 
     # What the View reads.
     phase*: Memo[LoadPhase]
@@ -367,15 +367,18 @@ proc newConversationVM*(services: ConversationServices;
       if vm.messages.ready: vm.shown.val else: @[])
     vm.transcriptError = createMemo(proc(): string = vm.messages.error)
 
-    # The reply to the last prompt. When it is complete, the prompt and the
-    # reply join the transcript and the reply ends, in the same frame; when
-    # it fails, the prompt leaves the transcript in the frame of the error.
+    # The reply to the last prompt, its increments folded into its text.
+    # When it is complete, the prompt and the reply join the transcript and
+    # the reply ends, in the same frame; when it fails, the prompt leaves the
+    # transcript in the frame of the error.
     vm.reply = createAsyncStream(
       proc(): Option[Prompt] = vm.prompt.val,
       proc(p: Option[Prompt]): ServiceStream[string] =
         services.sendPrompt(p.get.conversationId, p.get.text),
+      init = proc(p: Option[Prompt]): string = "",
+      fold = proc(text: var string; increment: string) = text.add(increment),
       marks = vm.replyReadiness, element = "reply",
-      onSettled = proc(p: Option[Prompt]; outcome: Outcome[seq[string]]) =
+      onSettled = proc(p: Option[Prompt]; outcome: Outcome[string]) =
         let g = vm.sent
         vm.sent = nil
         if outcome.kind == OutcomeKind.answered:
@@ -384,7 +387,7 @@ proc newConversationVM*(services: ConversationServices;
           var msgs = vm.messages.value
           msgs.add p.get.message
           msgs.add Message(id: -(p.get.at + 2), role: Role.assistant,
-                           text: outcome.value.join)
+                           text: outcome.value)
           # A read still in flight (the one a stop started) may answer with
           # what the service held before this reply, and its answer would
           # replace the local write: ask again instead, quietly.
@@ -407,7 +410,7 @@ proc newConversationVM*(services: ConversationServices;
       # The reply to the prompt sent last; an earlier reply's text is not
       # shown while the next one is awaited.
       if vm.reply.status in {AsyncStatus.ready, AsyncStatus.failed}:
-        vm.reply.val.join
+        vm.reply.val
       else: "")
     vm.replyError = createMemo(proc(): string = vm.reply.error)
 
