@@ -42,7 +42,7 @@ build:
       exit 1
     fi
 
-test: test-orc test-async-perf-matrix
+test: test-orc test-async-perf-matrix test-js
 
 # Runs EVERY entry and reports at the end. `set shell := [... -e ...]`
 # above would otherwise abort this loop at the FIRST failing file, hiding
@@ -101,7 +101,35 @@ test-refc:
 test-threads-off:
     just _matrix orc release off
 
-test-all: test-orc test-arc test-refc test-threads-off
+test-all: test-orc test-arc test-refc test-threads-off test-js
+
+# The tests written for the JS target, compiled with `nim js -d:nodejs` and
+# run under Node through isonim's `tools/run_nim_js_test.py`, which fails the
+# run on a failure marker in the output as well as on a non-zero exit (Nim's
+# JS unittest does not reliably set the exit code). The list is explicit
+# rather than the `tests` glob because the other tests are synchronous C
+# tests, written for and run by the native recipes above, not for JS. Add a
+# test here when it is written to run on JS.
+js-tests := "tests/test_actions_save_and_build.nim"
+
+# Runs EVERY entry and reports at the end, like the C recipes above.
+test-js:
+    #!/usr/bin/env bash
+    set -euo pipefail
+    mkdir -p test-logs build/js-tests
+    failed=()
+    for t in {{js-tests}}; do
+      echo "[js/node] $t"
+      out="build/js-tests/$(basename "$t" .nim).js"
+      if ! { nim js -d:nodejs {{nim-flags}} {{src-paths}} --out:"$out" "$t" \
+             && python3 ../isonim/tools/run_nim_js_test.py "$out"; } 2>&1 | tee -a test-logs/test-js.log; then
+        failed+=("$t")
+      fi
+    done
+    if [ ${#failed[@]} -gt 0 ]; then
+      printf '%s\n' "${#failed[@]} file(s) FAILED:" "${failed[@]}" >&2
+      exit 1
+    fi
 
 # --- EX-M18: fake-time async perf demo, across the native async backends ---
 #

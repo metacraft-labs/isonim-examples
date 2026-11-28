@@ -83,6 +83,12 @@ just bench           # placeholder until cross-renderer benches land
 The matrix recipes (`test-arc`, `test-orc`, `test-refc`,
 `test-threads-off`) exercise the charter mm x mode x threads grid.
 
+`just test-js` compiles the tests written for the JS target with
+`nim js -d:nodejs` and runs them under Node through
+`../isonim/tools/run_nim_js_test.py`. Its list of tests is explicit
+(the `js-tests` variable in the Justfile), because the other tests are
+synchronous C tests. `just test` and `just test-all` both run it.
+
 ## Project structure
 
 ```text
