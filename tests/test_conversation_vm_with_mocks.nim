@@ -205,6 +205,40 @@ suite "ConversationVM over mocks":
       vm.dismissReplyError()
       check vm.replyPhase.val == ReplyPhase.idle
 
+  test "a broken reply's text is not shown while the next prompt is awaited":
+    # A prompt can be sent again straight from the broken-reply state,
+    # without dismissing the error: the reply's question then changes from
+    # one prompt to the next with no idle step between them, so the reply
+    # is `pending` and its value is still the broken reply's text until
+    # the new reply's first increment.
+    withFakeTime:
+      let m = MockServices()
+      let vm = newConversationVM(m.services)
+      m.initial[0].resolve(screen(1, 20))
+      ctx.step(1)
+      vm.setDraft("hi")
+      vm.send()
+      m.replies[0].emit("Hal")
+      m.replies[0].fail("connection reset")
+      check vm.replyPhase.val == ReplyPhase.failed
+      check vm.replyText.val == "Hal"
+      vm.setDraft("hi again")
+      check vm.canSend.val
+      vm.send()
+      check m.calls[^1] == "send c0 hi again"
+      check vm.replyPhase.val == ReplyPhase.waiting
+      check vm.replyError.val == ""
+      check vm.replyText.val == ""
+      m.replies[1].emit("Hello")
+      check vm.replyPhase.val == ReplyPhase.streaming
+      check vm.replyText.val == "Hello"
+      m.replies[1].finish()
+      check vm.replyPhase.val == ReplyPhase.idle
+      # The broken reply took its prompt back when it failed.
+      var texts: seq[string]
+      for msg in vm.transcript.val: texts.add msg.text
+      check texts == @["hello", "hi", "hi again", "Hello"]
+
   test "selecting another conversation loads its transcript and cancels a reply":
     withFakeTime:
       let m = MockServices()
