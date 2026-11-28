@@ -284,9 +284,8 @@ proc newConversationVM*(services: ConversationServices;
       proc(b: Option[Backfill]): ServiceStream[ConversationPage] =
         vm.pagesFrom(b.get),
       marks = vm.readiness, element = "conversations")
-    vm.backfilling = createMemo(proc(): bool =
-      vm.backfill.loading or vm.backfill.pending or
-        (vm.backfill.ready and not vm.backfill.done))
+    # Paging is running until the stream of pages settles.
+    vm.backfilling = createMemo(proc(): bool = vm.backfill.inFlight)
 
     vm.selectedId = createMemo(proc(): string =
       if vm.chosen.val.len > 0: return vm.chosen.val
