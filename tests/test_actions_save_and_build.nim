@@ -18,6 +18,13 @@
 ## This is a test of the pattern, not a feature of the examples: nothing
 ## else in the repository uses this ViewModel.
 ##
+## The outcome of `call` travels through a platform future, which on JS is
+## a promise whose callbacks run on a microtask a synchronous `unittest`
+## case cannot wait for, so the cases are asynchronous scenarios on both
+## backends (the shape of isonim's `tests/test_actions.nim`): each reports
+## its own `[OK]` / `[FAILED]` line, and the process fails unless every
+## scenario reported success.
+##
 ## MOCK POLICY (workspace rule: every mock justified in the header). One
 ## stand-in document service, `StandInDocuments`: its save and build answer
 ## with real futures (`Deferred`) settled by timers on the nim-everywhere
@@ -28,7 +35,7 @@
 ## The ViewModel, the action module, its lane, signals, effects and owners
 ## are the real ones.
 
-import std/[strutils, unittest]
+import std/strutils
 
 import nim_everywhere
 import nim_everywhere/async_compat
@@ -118,12 +125,38 @@ proc pressBuild(vm: EditorVM): PlatformFuture[Outcome[string]] =
 proc saving(vm: EditorVM): bool = vm.save.inFlight
 proc canBuild(vm: EditorVM): bool = not vm.workspace.busy
 
-proc step(ctx: FakeAsyncContext; ms: int) =
-  ## Advance one millisecond at a time, delivering future callbacks too.
+type Scenario = ref object
+  name: string
+  failures: seq[string]
+
+proc expect(s: Scenario; ok: bool; what: string) =
+  if not ok: s.failures.add what
+
+proc report(s: Scenario): bool =
+  if s.failures.len == 0:
+    echo "  [OK] ", s.name
+  else:
+    echo "  [FAILED] ", s.name
+    for f in s.failures: echo "    Check failed: ", f
+  s.failures.len == 0
+
+when defined(js):
+  proc microtaskTurn(): Future[void] =
+    ## A promise that is already resolved: awaiting it lets the promise
+    ## callbacks queued before it run first.
+    newPromise(proc(resolve: proc()) = resolve())
+
+proc step(ctx: FakeAsyncContext; ms: int) {.async.} =
+  ## Advance one millisecond at a time, delivering future callbacks too: on
+  ## C they run at the next drain, on JS after the awaited microtask turns.
   for _ in 0 ..< ms:
     ctx.advance(1)
     ctx.runPending()
     drainPlatformCallbacks()
+    when defined(js):
+      for _ in 0 ..< 3:
+        await microtaskTurn()
+      drainPlatformCallbacks()
     ctx.runPending()
 
 proc describe[T](o: Outcome[T]): string =
@@ -138,110 +171,149 @@ proc record[T](f: PlatformFuture[Outcome[T]]; into: ref seq[string]) =
     proc(o: Outcome[T]) = into[].add(o.describe),
     proc(m: string) = into[].add("the future failed: " & m))
 
-suite "actions: a save that coalesces and a build that refuses":
-  test "typing saves the running text and then only the newest":
-    let ctx = newFakeAsyncContext()
-    ctx.install()
-    defer: ctx.uninstall()
-    let docs = StandInDocuments(saveMs: 20, buildMs: 30)
-    let vm = newEditorVM(docs.services)
-    defer: vm.dispose()
-    let answers = new seq[string]
-    vm.edit("H").record(answers)
-    check vm.saving
-    ctx.step(5)
-    vm.edit("He").record(answers)
-    vm.edit("Hel").record(answers)
-    ctx.step(5)
-    vm.edit("Hello").record(answers)
-    ctx.step(60)
-    # The running save finished; one save of the newest text followed.
-    check docs.saves == @["H", "Hello"]
-    # Every edit was answered by the save that carried it.
-    check answers[] == @["answered 1", "answered 2", "answered 2",
-                         "answered 2"]
-    check vm.status.val == "saved r2"
-    check not vm.saving
-    check docs.maxRunning == 1
+proc typingSavesTheRunningTextThenTheNewest(s: Scenario) {.async.} =
+  let ctx = newFakeAsyncContext()
+  ctx.install()
+  defer: ctx.uninstall()
+  let docs = StandInDocuments(saveMs: 20, buildMs: 30)
+  let vm = newEditorVM(docs.services)
+  defer: vm.dispose()
+  let answers = new seq[string]
+  vm.edit("H").record(answers)
+  s.expect(vm.saving, "saving after the first edit")
+  await ctx.step(5)
+  vm.edit("He").record(answers)
+  vm.edit("Hel").record(answers)
+  await ctx.step(5)
+  vm.edit("Hello").record(answers)
+  await ctx.step(60)
+  # The running save finished; one save of the newest text followed.
+  s.expect(docs.saves == @["H", "Hello"], "saves: " & $docs.saves)
+  # Every edit was answered by the save that carried it.
+  s.expect(answers[] == @["answered 1", "answered 2", "answered 2",
+                          "answered 2"], "answers: " & $answers[])
+  s.expect(vm.status.val == "saved r2", "status: " & vm.status.val)
+  s.expect(not vm.saving, "not saving at the end")
+  s.expect(docs.maxRunning == 1, "maxRunning: " & $docs.maxRunning)
 
-  test "build is refused while a save runs, and runs once the lane is free":
-    let ctx = newFakeAsyncContext()
-    ctx.install()
-    defer: ctx.uninstall()
-    let docs = StandInDocuments(saveMs: 20, buildMs: 30)
-    let vm = newEditorVM(docs.services)
-    defer: vm.dispose()
-    var frames: seq[string]
-    var stopView: proc()
-    createRoot proc(d: proc()) =
-      stopView = d
-      createEffect proc() =
-        frames.add "saving=" & $vm.saving & " canBuild=" & $vm.canBuild &
-          " status=" & vm.status.val
-    defer: stopView()
-    let builds = new seq[string]
-    discard vm.edit("draft")
-    vm.pressBuild().record(builds)
-    check vm.status.val == "wait: a save or a build is running"
-    check docs.builds.len == 0
-    ctx.step(25)
-    check builds[] == @["refused"]
-    check vm.status.val == "saved r1"
-    check vm.canBuild
-    # Now the build runs. An edit made while it runs waits for it, and a
-    # second press is refused.
-    vm.pressBuild().record(builds)
-    check not vm.canBuild
-    ctx.step(5)
-    discard vm.edit("draft, edited")
-    vm.pressBuild().record(builds)
-    check docs.saves == @["draft"]          # the edit waits for the build
-    ctx.step(60)
-    check docs.builds == @["app@r1"]        # built from the saved document
-    check docs.saves == @["draft", "draft, edited"]
-    # The second press was refused at once, before the build answered.
-    check builds[] == @["refused", "refused", "answered app built from r1"]
-    check vm.status.val == "saved r2"
-    check docs.maxRunning == 1
-    # The View never saw "can build" while a write was running or waiting,
-    # and the status changed in the frame where the state did.
-    for f in frames:
-      if "saving=true" in f: check "canBuild=false" in f
-    check frames[^1] == "saving=false canBuild=true status=saved r2"
+proc buildRefusedWhileASaveRuns(s: Scenario) {.async.} =
+  let ctx = newFakeAsyncContext()
+  ctx.install()
+  defer: ctx.uninstall()
+  let docs = StandInDocuments(saveMs: 20, buildMs: 30)
+  let vm = newEditorVM(docs.services)
+  defer: vm.dispose()
+  let frames = new seq[string]
+  var stopView: proc()
+  createRoot proc(d: proc()) =
+    stopView = d
+    createEffect proc() =
+      frames[].add "saving=" & $vm.saving & " canBuild=" & $vm.canBuild &
+        " status=" & vm.status.val
+  defer: stopView()
+  let builds = new seq[string]
+  discard vm.edit("draft")
+  vm.pressBuild().record(builds)
+  s.expect(vm.status.val == "wait: a save or a build is running",
+           "status after the refused press: " & vm.status.val)
+  s.expect(docs.builds.len == 0, "no build ran: " & $docs.builds)
+  await ctx.step(25)
+  s.expect(builds[] == @["refused"], "builds: " & $builds[])
+  s.expect(vm.status.val == "saved r1", "status: " & vm.status.val)
+  s.expect(vm.canBuild, "can build once the save settled")
+  # Now the build runs. An edit made while it runs waits for it, and a
+  # second press is refused.
+  vm.pressBuild().record(builds)
+  s.expect(not vm.canBuild, "cannot build while the build runs")
+  await ctx.step(5)
+  discard vm.edit("draft, edited")
+  vm.pressBuild().record(builds)
+  # The edit waits for the build.
+  s.expect(docs.saves == @["draft"], "saves during the build: " & $docs.saves)
+  await ctx.step(60)
+  # Built from the saved document.
+  s.expect(docs.builds == @["app@r1"], "builds run: " & $docs.builds)
+  s.expect(docs.saves == @["draft", "draft, edited"], "saves: " & $docs.saves)
+  # The second press was refused at once, before the build answered.
+  s.expect(builds[] == @["refused", "refused", "answered app built from r1"],
+           "builds: " & $builds[])
+  s.expect(vm.status.val == "saved r2", "status: " & vm.status.val)
+  s.expect(docs.maxRunning == 1, "maxRunning: " & $docs.maxRunning)
+  # The View never saw "can build" while a write was running or waiting,
+  # and the status changed in the frame where the state did.
+  for f in frames[]:
+    if "saving=true" in f:
+      s.expect("canBuild=false" in f, "a frame showed can build: " & f)
+  s.expect(frames[].len > 0 and
+           frames[][^1] == "saving=false canBuild=true status=saved r2",
+           "last frame: " & $frames[])
 
-  test "a failed save leaves the next one and the build usable":
-    let ctx = newFakeAsyncContext()
-    ctx.install()
-    defer: ctx.uninstall()
-    let docs = StandInDocuments(saveMs: 20, buildMs: 30,
-                                failSaveOf: "bad")
-    let vm = newEditorVM(docs.services)
-    defer: vm.dispose()
-    let answers = new seq[string]
-    vm.edit("bad").record(answers)
-    vm.edit("good").record(answers)
-    ctx.step(50)
-    check answers[] == @["failed the disk is full", "answered 1"]
-    check vm.status.val == "saved r1"
-    let builds = new seq[string]
-    vm.pressBuild().record(builds)
-    ctx.step(40)
-    check builds[] == @["answered app built from r1"]
+proc failedSaveLeavesTheNextUsable(s: Scenario) {.async.} =
+  let ctx = newFakeAsyncContext()
+  ctx.install()
+  defer: ctx.uninstall()
+  let docs = StandInDocuments(saveMs: 20, buildMs: 30,
+                              failSaveOf: "bad")
+  let vm = newEditorVM(docs.services)
+  defer: vm.dispose()
+  let answers = new seq[string]
+  vm.edit("bad").record(answers)
+  vm.edit("good").record(answers)
+  await ctx.step(50)
+  s.expect(answers[] == @["failed the disk is full", "answered 1"],
+           "answers: " & $answers[])
+  s.expect(vm.status.val == "saved r1", "status: " & vm.status.val)
+  let builds = new seq[string]
+  vm.pressBuild().record(builds)
+  await ctx.step(40)
+  s.expect(builds[] == @["answered app built from r1"], "builds: " & $builds[])
 
-  test "closing the editor drops the waiting save and silences the hooks":
-    let ctx = newFakeAsyncContext()
-    ctx.install()
-    defer: ctx.uninstall()
-    let docs = StandInDocuments(saveMs: 20, buildMs: 30)
-    let vm = newEditorVM(docs.services)
-    let answers = new seq[string]
-    vm.edit("one").record(answers)
-    vm.edit("two").record(answers)
-    ctx.step(5)
-    vm.dispose()
-    ctx.step(40)
-    # The running save reached the service and reports its outcome to its
-    # caller; the waiting one never ran; the status line was not written.
-    check docs.saves == @["one"]
-    check answers[] == @["interrupted", "answered 1"]
-    check vm.status.val == ""
+proc closingDropsTheWaitingSave(s: Scenario) {.async.} =
+  let ctx = newFakeAsyncContext()
+  ctx.install()
+  defer: ctx.uninstall()
+  let docs = StandInDocuments(saveMs: 20, buildMs: 30)
+  let vm = newEditorVM(docs.services)
+  let answers = new seq[string]
+  vm.edit("one").record(answers)
+  vm.edit("two").record(answers)
+  await ctx.step(5)
+  vm.dispose()
+  await ctx.step(40)
+  # The running save reached the service and reports its outcome to its
+  # caller; the waiting one never ran; the status line was not written.
+  s.expect(docs.saves == @["one"], "saves: " & $docs.saves)
+  s.expect(answers[] == @["interrupted", "answered 1"],
+           "answers: " & $answers[])
+  s.expect(vm.status.val == "", "status: " & vm.status.val)
+
+when defined(js):
+  # Failing until `main` reaches its end: a scenario that never finishes
+  # (a promise that never settles) must not pass.
+  {.emit: "process.exitCode = 1;".}
+
+proc main() {.async.} =
+  var ok = true
+  proc run(name: string; body: proc(s: Scenario): Future[void]) {.async.} =
+    let s = Scenario(name: name)
+    await body(s)
+    if not s.report(): ok = false
+  echo "[Suite] actions: a save that coalesces and a build that refuses"
+  await run("typing saves the running text and then only the newest",
+    proc(s: Scenario): Future[void] = typingSavesTheRunningTextThenTheNewest(s))
+  await run("build is refused while a save runs, and runs once the lane is free",
+    proc(s: Scenario): Future[void] = buildRefusedWhileASaveRuns(s))
+  await run("a failed save leaves the next one and the build usable",
+    proc(s: Scenario): Future[void] = failedSaveLeavesTheNextUsable(s))
+  await run("closing the editor drops the waiting save and silences the hooks",
+    proc(s: Scenario): Future[void] = closingDropsTheWaitingSave(s))
+  when defined(js):
+    if ok:
+      {.emit: "process.exitCode = 0;".}
+  else:
+    if not ok: quit(1)
+
+when defined(js):
+  discard main()
+else:
+  waitFor main()
