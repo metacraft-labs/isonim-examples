@@ -321,7 +321,8 @@ settings_app/editor_states.nim  # each settings story: stand-in params + profile
   over the stand-in with the catalog's defaults.
 - The values are an async value over `loadSettings` whose placeholder is
   the catalog's defaults; `valuesState` (`loading`, `refreshing`, `ready`,
-  `failed`) and `loading` are derived from it. The per-item accessors
+  `failed`) and `loading` are derived from it. Both apps derive that state
+  with the same `services/load_state.nim` (`listState` in the task app). The per-item accessors
   (`toggleValue`, `numberValue`, `choiceValue`) are tracked reads, so a
   leaf re-renders when a saved write reads the values again.
 - Writes (`setToggle`, `setNumber`, `setChoice`, `resetDefaults`) run side

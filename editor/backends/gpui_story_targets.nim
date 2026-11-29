@@ -57,8 +57,12 @@ const
     settings_ids.SettingsAppPagesEditorGroup,
     settings_ids.SettingsAppGroupEditor,
     settings_ids.SettingsAppGroupNotifications,
+    settings_ids.SettingsAppPagesCustomisedSlow3G,
+    settings_ids.SettingsAppPagesLoadFails4G,
+    settings_ids.SettingsAppPagesSaveFails4G,
   ]
-    ## Exactly the ids `applySettingsStory` maps to an active group.
+    ## Exactly the ids `applySettingsStory` shows: one per settings editor
+    ## state (`settings_app/editor_states.nim`).
 
 proc wanderlustStoryRef*(storyId: string; found: var StoryRef): bool =
   ## Finds the registry item whose `group / name` is `storyId`. The match is on

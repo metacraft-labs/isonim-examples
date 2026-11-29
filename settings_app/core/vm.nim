@@ -50,22 +50,19 @@ import std/tables
 import isonim/viewmodel
 import isonim/core/[signals, computation]
 import isonim/services/async_value
-import services/tracked_writes
+import services/[tracked_writes, load_state]
 
 import ./types
 import ./services
 import ./standin
 
 export types, services, standin, options, viewmodel, signals, computation,
-  async_value
+  async_value, load_state
 
 type
-  SettingsLoadState* {.pure.} = enum
-    ## Where the values are.
-    loading     ## Asked, no answer yet: the catalog's defaults are shown.
-    refreshing  ## Values are shown, and they are being read again.
-    ready       ## The values shown are the store's latest answer.
-    failed      ## The last read failed; `values.error` says why.
+  SettingsLoadState* = LoadState
+    ## Where the values are (`services/load_state`): `loading` shows the
+    ## catalog's defaults; a failed read's message is `values.error`.
 
   SettingsVM* = ref object of ViewModel
     ## Reactive ViewModel for the settings demo. `catalog` is shared for
@@ -112,13 +109,7 @@ proc newSettingsVM*(services: SettingsServices; catalog: SettingsCatalog;
         services.loadSettings(),
       placeholder = some(catalog.defaultValues))
     vm.valuesState = createMemo(proc(): SettingsLoadState =
-      case vm.values.status
-      of AsyncStatus.idle, AsyncStatus.loading: SettingsLoadState.loading
-      of AsyncStatus.pending: SettingsLoadState.refreshing
-      of AsyncStatus.ready:
-        (if vm.values.inFlight: SettingsLoadState.refreshing
-         else: SettingsLoadState.ready)
-      of AsyncStatus.failed: SettingsLoadState.failed)
+      vm.values.loadState)
     vm
 
 proc newSettingsVM*(catalog: SettingsCatalog): SettingsVM =

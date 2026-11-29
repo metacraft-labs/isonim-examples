@@ -12,13 +12,15 @@
 ##     card's text is the web preview's own hook output for that story;
 ##   * an id the launcher does not render is `gstUnavailable`, never the Task App
 ##     Inbox. The Task App id `TaskInputWithDraft` is one such id: it is in the
-##     catalog but has no VM state in `applyTaskStory`.
+##     catalog but has no VM state in `applyTaskStory`;
+##   * the Settings App ids are exactly the settings editor states.
 
 import std/unittest
 
 import isonim/editor/types
 import examples/wanderlust/stories as wanderlust
 import editor/backends/gpui_story_targets
+import settings_app/editor_states
 
 suite "GPUI story targets":
   test "Task App ids in the Task App demo go to the Task App view model":
@@ -28,6 +30,15 @@ suite "GPUI story targets":
   test "Settings App ids in the Settings demo go to the Settings view model":
     for id in SettingsStoryIds:
       check classifyGpuiStory(id, settingsDemo = true) == gstSettingsApp
+
+  test "every settings editor state is a Settings target, and nothing else":
+    var stateIds: seq[string]
+    for state in settingsEditorStates():
+      stateIds.add state.group & " / " & state.name
+      checkpoint stateIds[^1]
+      check classifyGpuiStory(stateIds[^1], settingsDemo = true) == gstSettingsApp
+    for id in SettingsStoryIds:
+      check id in stateIds
 
   test "a Settings App id is not shown as the Task App Inbox":
     check classifyGpuiStory("Settings App / Pages / Preferences",

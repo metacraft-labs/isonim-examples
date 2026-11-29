@@ -37,13 +37,13 @@ import std/options
 import isonim/viewmodel
 import isonim/core/[signals, computation]
 import isonim/services/async_value
-import services/tracked_writes
+import services/[tracked_writes, load_state]
 
 import task_app/core/services
 import task_app/core/standin
 
 export services, standin, options, viewmodel, signals, computation,
-  async_value
+  async_value, load_state
 
 type
   FilterMode* {.pure.} = enum
@@ -51,12 +51,9 @@ type
     fmActive = "Active"
     fmCompleted = "Completed"
 
-  TaskListState* {.pure.} = enum
-    ## Where the task list is.
-    loading     ## Asked, no answer yet: nothing to show but the placeholder.
-    refreshing  ## A list is shown, and it is being read again.
-    ready       ## The list shown is the store's latest answer.
-    failed      ## The last read failed; `tasks.error` says why.
+  TaskListState* = LoadState
+    ## Where the task list is (`services/load_state`): `loading` shows the
+    ## empty placeholder; a failed read's message is `tasks.error`.
 
   TaskAppVM* = ref object of ViewModel
     services: TaskServices
@@ -91,14 +88,7 @@ proc newTaskAppVM*(services: TaskServices; filter = fmAll;
       proc(): bool = true,
       proc(all: bool): PlatformFuture[seq[Task]] = services.loadTasks(),
       placeholder = some(newSeq[Task]()))
-    vm.listState = createMemo(proc(): TaskListState =
-      case vm.tasks.status
-      of AsyncStatus.idle, AsyncStatus.loading: TaskListState.loading
-      of AsyncStatus.pending: TaskListState.refreshing
-      of AsyncStatus.ready:
-        (if vm.tasks.inFlight: TaskListState.refreshing
-         else: TaskListState.ready)
-      of AsyncStatus.failed: TaskListState.failed)
+    vm.listState = createMemo(proc(): TaskListState = vm.tasks.loadState)
     vm
 
 proc newTaskAppVM*(): TaskAppVM =
