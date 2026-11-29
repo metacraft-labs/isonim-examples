@@ -3,10 +3,10 @@
 ##
 ## The demo renders a horizontal row that mimics the editor's
 ## right-sidebar tab bar — a single wrench button, N robot/bot chat
-## buttons, and a trailing plus button. The story lets the user pick
-## an *icon set* (in-house, Lucide, Heroicons, Feather, Phosphor,
-## Tabler, Bootstrap, Material) and observe how each library's glyphs
-## look in the same chrome.
+## buttons, and a trailing plus button. Its stories show the bar in
+## each *icon set* (in-house, Lucide, Heroicons, Feather, Phosphor,
+## Tabler, Bootstrap, Material), so each library's glyphs can be seen
+## in the same chrome.
 ##
 ## *Preview-only.* The story does not affect the live editor's
 ## sidebar chrome — the editor keeps using the in-house set via the
@@ -51,17 +51,6 @@ type
     showStatus*: bool
       ## sikBoolean — whether to overlay coloured status dots on the
       ## chat buttons (idle/active/attention). Default: true.
-
-  ChromeIconsVM* = ref object
-    ## Reactive ViewModel for the chrome-icons showcase. The fields
-    ## are exposed via signals (not via the ``ChromeIconsSchema``
-    ## record) because the views subscribe per-field; the schema is
-    ## the *contract* with the editor's property panel while the
-    ## signals are the *runtime* the leaves bind to.
-    iconSetId*: string
-    chatCount*: int
-    activeIndex*: int
-    showStatus*: bool
 
 # ----------------------------------------------------------------------------
 # Schema helpers — pure functions used by tests and by the views.
