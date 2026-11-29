@@ -134,7 +134,5 @@ template expandGroup*(vmRef, groupId): untyped =
   discard vmRef.setActiveGroup(groupId)
 
 template collapseAll*(vmRef): untyped =
-  ## Set the active group id to an empty string so no group is
-  ## expanded. Useful in the headless test for asserting the
-  ## collapsed state.
-  discard vmRef.setActiveGroup("")
+  ## Collapse every group (`collapseGroups`): only the headers remain.
+  vmRef.collapseGroups()

@@ -17,7 +17,8 @@
 ## - `valuesState` — where the values are: `loading` (no answer yet),
 ##   `refreshing` (shown, and read again after a write), `ready` or
 ##   `failed`. Derived from `values`; no action writes it.
-## - `activeGroupId` — local state, written by `setActiveGroup`.
+## - `activeGroupId` — local state, written by `setActiveGroup` and
+##   `collapseGroups` (`""`: no group open).
 ## - `pendingOps` — how many writes are in flight; `lastError` — the
 ##   message of the last write that failed, `none` once a later write
 ##   succeeds. Both are written in one place, the shared `trackWrite`
@@ -156,6 +157,12 @@ proc setActiveGroup*(vm: SettingsVM; groupId: string): bool {.discardable.} =
   vm.activeGroupId.val = groupId
   true
 
+proc collapseGroups*(vm: SettingsVM) =
+  ## Show no group open: `activeGroupId` becomes `""` and `currentGroup`
+  ## an empty group. A shell that lists every group (the TUI accordion)
+  ## then shows only their headers. Local-only state.
+  vm.activeGroupId.val = ""
+
 proc setToggle*(vm: SettingsVM; itemId: string; value: bool): bool
               {.discardable.} =
   ## Save a toggle item. Returns `false` (and sends nothing) if the id is
@@ -213,8 +220,11 @@ proc refreshSnapshot*(vm: SettingsVM) =
 # ----------------------------------------------------------------------------
 
 proc currentGroup*(vm: SettingsVM): SettingsGroup =
+  ## The open group, or an empty group (no id, no items) when none is
+  ## open (`collapseGroups`, or a catalog without groups).
   let id = vm.activeGroupId.val
-  vm.catalog.findGroup(id)
+  if id.len == 0 or not vm.catalog.hasGroup(id): SettingsGroup()
+  else: vm.catalog.findGroup(id)
 
 proc toggleValue*(vm: SettingsVM; itemId: string): bool =
   ## A toggle item's current value. A tracked read of `values`, so a

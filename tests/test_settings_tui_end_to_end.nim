@@ -480,11 +480,9 @@ suite "EX-M10: settings TUI shell + leaves end-to-end":
     let h = newTerminalTestHarness(80, 24)
     var root = runSettingsApp(h, vm)
 
-    # `vm.setActiveGroup("")` is rejected by the VM (the empty id is
-    # not a catalog group). Set the signal directly to bypass the
-    # validation — the shell's `createRenderEffect` fires on signal
-    # write and mutates the tree in place.
-    vm.activeGroupId.val = ""
+    # Through the shell's helper, which calls the ViewModel's action; the
+    # shell's `createRenderEffect` mutates the tree in place.
+    collapseAll(vm)
     for child in root.children:
       check isExpanded(child) == false
       check child.children.len == 1   # header only

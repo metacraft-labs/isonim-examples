@@ -161,6 +161,17 @@ suite "SettingsVM async round-trip over the settings services":
       discard vm.setActiveGroup("notifications")
       check vm.currentGroup.id == "notifications"
 
+  test "collapseGroups leaves no group open; setActiveGroup opens one again":
+    withSettings:
+      check vm.setActiveGroup("") == false
+      check vm.activeGroupId.val == "appearance"
+      vm.collapseGroups()
+      check vm.activeGroupId.val == ""
+      check vm.currentGroup.id == ""
+      check vm.currentGroup.items.len == 0
+      check vm.setActiveGroup("editor") == true
+      check vm.currentGroup.id == "editor"
+
   test "itemValue returns kind-correct JSON for each item kind":
     withSettings:
       discard vm.setToggle("appearance.dark_mode", true); drv.flush()
