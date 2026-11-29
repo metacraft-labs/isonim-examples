@@ -49,6 +49,7 @@ import isonim_tui/events
 
 import isonim/core/signals
 import isonim/core/computation  # createRenderEffect
+import isonim/core/batch        # untrack (the shell builds rows untracked)
 
 import settings_app/core/vm
 import settings_app/core/demo_catalog

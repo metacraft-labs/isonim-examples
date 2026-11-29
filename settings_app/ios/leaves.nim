@@ -20,6 +20,7 @@ when defined(macosx):
   import std/strutils
 
   import isonim/core/computation  # createRenderEffect
+  import isonim/core/batch        # untrack
   import isonim_cocoa/uikit_renderer
   import isonim_cocoa/objc_runtime
   import isonim_render_serve/element_tree_attrs
@@ -351,8 +352,11 @@ when defined(macosx):
 
     # Find the initial selected index so we can seed the segmented
     # control before the first reactive pass.
+    # Untracked: the value seeds the control once; the render effect below
+    # keeps it current. A tracked read here would subscribe whatever effect
+    # builds this row to every value, so each save would rebuild the row.
     var initialIdx = 0
-    let initialValue = vmRef.choiceValue(itemId)
+    let initialValue = untrack(proc(): string = vmRef.choiceValue(itemId))
     for i, opt in options:
       if opt == initialValue:
         initialIdx = i

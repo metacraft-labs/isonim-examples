@@ -240,6 +240,45 @@ suite "EX-M10: settings TUI shell + leaves end-to-end":
 
     h.dispose()
 
+  test "a saved toggle reaches the row's host, not only the widget":
+    # The widget flips its own attribute on keydown, so only the host's
+    # `data-value`, written by the row's binding, shows the binding is
+    # still live after the save.
+    let catalog = buildDemoSettingsCatalog()
+    let vm = mountSettingsVM(catalog)
+    let h = newTerminalTestHarness(80, 24)
+    let root = runSettingsApp(h, vm)
+    let darkRow = findItemRowByLabel(findGroupSection(root, "appearance"),
+                                     "Dark mode")
+    check darkRow.children[^1].attributes.getOrDefault("data-value") == "off"
+    let switchEv = TerminalEvent(kind: ekKey,
+      key: KeyEvent(key: "space", kind: kkNamed, rune: 0))
+    fireEventWith(findSwitchNode(darkRow), "keydown", switchEv); flushAll()
+    check vm.toggleValue("appearance.dark_mode") == true
+    check darkRow.children[^1].attributes.getOrDefault("data-value") == "on"
+    h.dispose()
+
+  test "a row stays the same node, and stays bound, across saves":
+    let catalog = buildDemoSettingsCatalog()
+    let vm = mountSettingsVM(catalog)
+    let h = newTerminalTestHarness(80, 24)
+    let root = runSettingsApp(h, vm)
+    let appearance = findGroupSection(root, "appearance")
+    let rowsBefore = itemRowsOf(appearance)
+    let fontRow = findItemRowByLabel(appearance, "Font size")
+    for value in [16, 20]:
+      discard vm.setNumber("appearance.font_size", value); flushAll()
+      check vm.numberValue("appearance.font_size") == value
+      check fontRow.children[^1].attributes.getOrDefault("data-value") ==
+        $value
+      check findInputNode(fontRow).attributes.getOrDefault("value") == $value
+      # The saves did not rebuild the group: the same row nodes are shown.
+      let rowsNow = itemRowsOf(appearance)
+      check rowsNow.len == rowsBefore.len
+      for i in 0 ..< rowsNow.len:
+        check rowsNow[i] == rowsBefore[i]
+    h.dispose()
+
   test "appearance.font_size: Input submit clamps + writes through VM":
     let catalog = buildDemoSettingsCatalog()
     let vm = mountSettingsVM(catalog)

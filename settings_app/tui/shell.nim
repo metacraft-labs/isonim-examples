@@ -99,19 +99,24 @@ template renderSettingsShell*(renderer, vmRef): untyped {.dirty.} =
           if shouldExpand == isExpandedNow:
             return
           if shouldExpand:
-            for itemIdx in 0 ..< capturedItems.len:
-              closureScope:
-                let it = capturedItems[itemIdx]
-                var rowNode: typeof(groupNode)
-                case it.kind
-                of sikToggle:
-                  rowNode = renderToggleItem(renderer, vmRef, it)
-                of sikNumber:
-                  rowNode = renderNumberItem(renderer, vmRef, it)
-                of sikChoice:
-                  rowNode = renderChoiceItem(renderer, vmRef, it)
-                renderer.appendChild(groupNode, rowNode)
-                currentItemNodes.add rowNode
+            # Built untracked: this effect decides only whether the rows
+            # exist, so it must depend on `activeGroupId` alone. A value
+            # read while building a row would make every save re-run it,
+            # which disposes of the rows' own bindings.
+            untrack proc() =
+              for itemIdx in 0 ..< capturedItems.len:
+                closureScope:
+                  let it = capturedItems[itemIdx]
+                  var rowNode: typeof(groupNode)
+                  case it.kind
+                  of sikToggle:
+                    rowNode = renderToggleItem(renderer, vmRef, it)
+                  of sikNumber:
+                    rowNode = renderNumberItem(renderer, vmRef, it)
+                  of sikChoice:
+                    rowNode = renderChoiceItem(renderer, vmRef, it)
+                  renderer.appendChild(groupNode, rowNode)
+                  currentItemNodes.add rowNode
           else:
             for rowNode in currentItemNodes:
               renderer.removeChild(groupNode, rowNode)
