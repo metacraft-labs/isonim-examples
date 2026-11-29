@@ -409,6 +409,19 @@ replaces the clock, but every other path (signal propagation, the guard
 against out-of-order answers, error handling) runs through the real
 reactive graph.
 
+## No removed APIs, no hand-written async state
+
+`tests/test_no_legacy_apis.nim` fails when a source or test file names
+IsoNim's removed resource API, its deprecated suspense and transition
+placeholders, or this repository's removed `fake_db` store, and when a
+ViewModel module or a shared service keeps a generation counter, a pending
+or loading signal of its own, or a hand-kept count of them. Use an async
+value (`isonim/services/async_value`) instead: it says whether its answer
+is loading, pending or in flight, and drops a replaced question's answer.
+Its allow-list names each exception with the reason; today that is the
+count of writes in flight that `services/tracked_writes.nim` keeps for the
+task and settings ViewModels (`pendingOps`).
+
 ## Specs
 
 - The architecture is governed by

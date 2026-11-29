@@ -318,6 +318,7 @@ const testStems: seq[string] = @[
   "test_product_roots_real_service",
   "test_demo_services",
   "test_repo_requirements_skeleton",
+  "test_no_legacy_apis",
   # ---- task_app views / web target ----
   "test_views_compile_cross_renderer",
   "test_web_target_compiles",
