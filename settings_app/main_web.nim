@@ -43,13 +43,14 @@ import std/tables
 
 import isonim/core/signals
 import isonim/core/computation  # createRenderEffect
+import isonim/dsl/ui  # the shell is written with the DSL; exported for its callers
 import isonim/testing/mock_dom
 
 import settings_app/core/vm
 import settings_app/core/demo_catalog
 import settings_app/web/leaves
 
-export tables, signals, mock_dom, vm, demo_catalog, leaves
+export tables, signals, mock_dom, vm, demo_catalog, leaves, ui
 
 include settings_app/components/toggle_item
 include settings_app/components/number_item

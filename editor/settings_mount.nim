@@ -25,6 +25,7 @@ proc isSettingsStory*(story: StoryRef): bool =
 when defined(js):
   import std/dom
   import isonim/core/owner
+  import isonim/dsl/ui  # the shell is written with the DSL
   import settings_app/web/dom_leaves
 
   include settings_app/components/toggle_item

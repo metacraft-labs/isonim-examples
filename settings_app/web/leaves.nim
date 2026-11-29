@@ -32,7 +32,8 @@
 import std/strutils
 import std/tables
 
-import isonim/core/computation  # createRenderEffect
+import isonim/core/computation  # createRenderEffect (the DSL wraps dynamic text/attrs in it)
+import isonim/dsl/ui
 import isonim/testing/mock_dom
 
 import settings_app/core/vm

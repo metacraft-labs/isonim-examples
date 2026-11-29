@@ -12,6 +12,7 @@ when not defined(js):
 import std/strutils
 
 import isonim/core/computation
+import isonim/dsl/ui
 import isonim/editor/dom_renderer
 
 import settings_app/core/vm

@@ -8,14 +8,14 @@
 ## items via the shared Layer-2 components. The non-active groups are
 ## *not* rendered into the pane — they show up only as nav entries.
 ##
-## EX-M16: the shell builds the chrome (app root + sidebar + pane
-## container) inside a `ui(renderer):` block, with sidebar entries
-## composed via plain proc calls + `appendChild`. The
-## ``active`` class on each sidebar entry and the active group's items
-## inside the pane are bound through `createRenderEffect` over
-## ``vm.activeGroupId.val`` — clicking a sidebar entry (or a direct
-## ``vm.setActiveGroup(id)`` call from a test) propagates through the
-## reactive graph without any explicit rebuild call.
+## The shell builds the chrome (app root + sidebar + pane container)
+## inside one `ui(renderer):` block; each sidebar entry is a
+## `settingsSidebarEntry` call in it. The ``active`` class on each
+## sidebar entry and the active group inside the pane are bound through
+## `createRenderEffect` over ``vm.activeGroupId.val`` — clicking a sidebar
+## entry (or a direct ``vm.setActiveGroup(id)`` call from a test)
+## propagates through the reactive graph without any explicit rebuild
+## call.
 ##
 ## This makes the 3-layer alternation visibly distinct across renderers:
 ## the same shared Layer-2 components drive an accordion on TUI, a
@@ -26,11 +26,13 @@
 ## Include-pattern (mirrors `task_app/core/views.nim` + the TUI shell):
 ## this file is *included* — never imported — by the Layer-4
 ## composition root (`settings_app/main_web.nim`). The composition root
-## imports the web leaves first, then includes the four shared
-## components in order (toggle → number → choice → group), and finally
-## includes this shell. Name resolution binds the leaf calls inside the
-## shared components to the web leaves; the shell's per-kind dispatch
-## resolves against the included item templates.
+## imports the web leaves and the DSL (`isonim/dsl/ui`) first, then
+## includes the four shared components in order (toggle → number →
+## choice → group), and finally includes this shell. Name resolution
+## binds the leaf calls inside the shared components to the web leaves;
+## the shell's group dispatch resolves against the included templates.
+## `renderSettingsShell` is expanded where it is called, so its caller
+## sees the DSL too (`main_web` exports it).
 ##
 ## Tree shape::
 ##
@@ -54,111 +56,78 @@
 ##     </section>
 ##   </div>
 ##
-## The shell deliberately calls the *per-kind* component templates
-## (`renderToggleItem` / `renderNumberItem` / `renderChoiceItem`)
-## rather than the umbrella `renderSettingsGroup` template, because the
-## shell owns the group container + header in the pane (the sidebar's
-## nav entries are separate from the pane's header), and would
-## otherwise have to discard the wrapper that `renderSettingsGroup`
-## builds.
+## The pane shows the active group as `renderSettingsGroup` builds it
+## (the container, the header and one row per item), marked with the
+## group's id and dimmed while the values shown are the catalog's
+## defaults.
+
+proc settingsSidebarEntry*[R](renderer: R; vmRef: SettingsVM;
+                              g: SettingsGroup): auto =
+  ## One sidebar entry: a `<li>` holding the button that makes `g` the
+  ## active group. The ``active`` class and ``aria-pressed`` follow
+  ## ``vm.activeGroupId``. A proc, so every entry's listener and effect
+  ## capture that entry's own nodes and group id.
+  let gid = g.id
+  let caption = g.label
+  var groupBtn: typeof(renderer.createElement("button"))
+  let groupLi = ui(renderer):
+    li(`data-group-id` = gid):
+      button(class = "settings-group-button", `data-group-id` = gid,
+             `type` = "button", ref = groupBtn):
+        text caption
+  let btn = groupBtn
+  renderer.addEventListener(btn, "click", proc() =
+    discard vmRef.setActiveGroup(gid))
+  createRenderEffect proc() =
+    let isActive = vmRef.activeGroupId.val == gid
+    renderer.setAttribute(groupLi, "class",
+                          (if isActive: "active" else: ""))
+    if isActive:
+      renderer.setAttribute(btn, "aria-pressed", "true")
+    else:
+      renderer.removeAttribute(btn, "aria-pressed")
+  groupLi
 
 template renderSettingsShell*(renderer, vmRef): untyped {.dirty.} =
   ## Build the full settings-app tree against the given renderer and
   ## ViewModel. Returns the root node.
   block:
-    let appRoot = renderer.createElement("div")
-    renderer.setAttribute(appRoot, "class", "settings-app-web")
-    renderer.setAttribute(appRoot, "data-app", "settings-app")
+    var pane: typeof(renderer.createElement("section"))
+    let appRoot = ui(renderer):
+      tdiv(class = "settings-app-web", `data-app` = "settings-app"):
+        # ---- Sidebar: nav with one entry per group ------------------
+        nav(class = "settings-sidebar"):
+          h1(class = "settings-sidebar-title"):
+            text "Settings"
+          ul(class = "settings-group-list"):
+            for g in vmRef.catalog.groups:
+              settingsSidebarEntry(renderer, vmRef, g)
+        # ---- Content pane: only the active group --------------------
+        section(class = "settings-pane", ref = pane):
+          # A failed load or save is reported above the group.
+          statusLeaf(renderer, vmRef)
 
-    # ---- Sidebar: nav with one entry per group ----------------------
-    let sidebar = renderer.createElement("nav")
-    renderer.setAttribute(sidebar, "class", "settings-sidebar")
-
-    let sidebarTitle = renderer.createElement("h1")
-    renderer.setAttribute(sidebarTitle, "class", "settings-sidebar-title")
-    renderer.appendChild(sidebarTitle,
-                         renderer.createTextNode("Settings"))
-    renderer.appendChild(sidebar, sidebarTitle)
-
-    let groupList = renderer.createElement("ul")
-    renderer.setAttribute(groupList, "class", "settings-group-list")
-
-    for groupIdx in 0 ..< vmRef.catalog.groups.len:
-      closureScope:
-        let g = vmRef.catalog.groups[groupIdx]
-        let gid = g.id
-        let groupLi = renderer.createElement("li")
-        renderer.setAttribute(groupLi, "data-group-id", gid)
-
-        let groupBtn = renderer.createElement("button")
-        renderer.setAttribute(groupBtn, "class", "settings-group-button")
-        renderer.setAttribute(groupBtn, "data-group-id", gid)
-        renderer.setAttribute(groupBtn, "type", "button")
-        renderer.appendChild(groupBtn,
-                             renderer.createTextNode(g.label))
-        renderer.addEventListener(groupBtn, "click", proc() =
-          discard vmRef.setActiveGroup(gid))
-        renderer.appendChild(groupLi, groupBtn)
-        renderer.appendChild(groupList, groupLi)
-
-        # Reactive active-state binding for this sidebar entry. The
-        # captured `gid` is per-iteration thanks to `closureScope`.
-        createRenderEffect proc() =
-          let isActive = vmRef.activeGroupId.val == gid
-          renderer.setAttribute(groupLi, "class",
-                                (if isActive: "active" else: ""))
-          if isActive:
-            renderer.setAttribute(groupBtn, "aria-pressed", "true")
-          else:
-            renderer.removeAttribute(groupBtn, "aria-pressed")
-
-    renderer.appendChild(sidebar, groupList)
-    renderer.appendChild(appRoot, sidebar)
-
-    # ---- Content pane: only the active group's items ----------------
-    let pane = renderer.createElement("section")
-    renderer.setAttribute(pane, "class", "settings-pane")
-    renderer.appendChild(appRoot, pane)
-    # A failed load or save is reported above the group.
-    renderer.appendChild(pane, statusLeaf(renderer, vmRef))
-
-    # The pane's child group section is rebuilt whenever
-    # `vm.activeGroupId` changes — a `createRenderEffect` removes the
-    # previous section (if any) and builds a fresh one for the new
-    # active group. Old per-item event listeners are dropped along
-    # with the old DOM nodes.
+    # The pane's group section is rebuilt whenever `vm.activeGroupId`
+    # changes — a `createRenderEffect` removes the previous section (if
+    # any) and builds a fresh one for the new active group. Old per-item
+    # event listeners are dropped along with the old DOM nodes.
+    let paneNode = pane
     var currentPaneSection = renderer.createElement("section")
     var hasPaneSection = false
 
     createRenderEffect proc() =
       let activeId = vmRef.activeGroupId.val
       if hasPaneSection:
-        renderer.removeChild(pane, currentPaneSection)
+        renderer.removeChild(paneNode, currentPaneSection)
         hasPaneSection = false
       if vmRef.catalog.hasGroup(activeId):
         let activeGroup = vmRef.currentGroup
-        let paneGroupNode = groupContainerLeaf(renderer)
+        let paneGroupNode = renderSettingsGroup(renderer, vmRef, activeGroup)
         renderer.setAttribute(paneGroupNode, "data-group-id",
                               activeGroup.id)
         # Dimmed while the values shown are the catalog's defaults.
         dimWhileProvisional(renderer, vmRef, paneGroupNode)
-        renderer.appendChild(paneGroupNode,
-          groupHeaderLeaf(renderer, activeGroup.label,
-                          activeGroup.description))
-        for itemIdx in 0 ..< activeGroup.items.len:
-          closureScope:
-            let it = activeGroup.items[itemIdx]
-            case it.kind
-            of sikToggle:
-              renderer.appendChild(paneGroupNode,
-                renderToggleItem(renderer, vmRef, it))
-            of sikNumber:
-              renderer.appendChild(paneGroupNode,
-                renderNumberItem(renderer, vmRef, it))
-            of sikChoice:
-              renderer.appendChild(paneGroupNode,
-                renderChoiceItem(renderer, vmRef, it))
-        renderer.appendChild(pane, paneGroupNode)
+        renderer.appendChild(paneNode, paneGroupNode)
         currentPaneSection = paneGroupNode
         hasPaneSection = true
 

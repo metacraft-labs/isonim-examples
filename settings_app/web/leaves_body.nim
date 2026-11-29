@@ -16,6 +16,12 @@
 ##
 ## See `leaves.nim` for the event wiring contract.
 ##
+## Each leaf builds its nodes in one `ui(r):` block, with its static
+## attributes and styles written as DSL attributes; the nodes its effects
+## and listeners bind are named with `ref =`. The effects stay outside the
+## block where they add and remove attributes, which a DSL attribute
+## cannot do.
+##
 ## *Provisional values.* Until the stored values arrive the ViewModel shows
 ## the catalog's defaults (`vm.provisional`). Every control is disabled
 ## meanwhile, and its handler sends nothing, so a value is never edited
@@ -28,21 +34,20 @@
 # ----------------------------------------------------------------------------
 
 proc itemContainerLeaf*(r: LeafRenderer): LeafNode =
-  let node = r.createElement("div")
-  r.setAttribute(node, "class", "settings-item")
-  node
+  ui(r):
+    tdiv(class = "settings-item")
 
 proc labelLeaf*(r: LeafRenderer; text: string): LeafNode =
-  let node = r.createElement("label")
-  r.setAttribute(node, "class", "settings-label")
-  r.appendChild(node, r.createTextNode(text))
-  node
+  let caption = text
+  ui(r):
+    label(class = "settings-label"):
+      text caption
 
 proc descriptionLeaf*(r: LeafRenderer; text: string): LeafNode =
-  let node = r.createElement("span")
-  r.setAttribute(node, "class", "setting-description")
-  r.appendChild(node, r.createTextNode(text))
-  node
+  let caption = text
+  ui(r):
+    span(class = "setting-description"):
+      text caption
 
 proc editableWhenKnown(r: LeafRenderer; vmRef: SettingsVM; control: LeafNode) =
   ## `control` is disabled while the values shown are the catalog's
@@ -66,10 +71,10 @@ proc toggleLeaf*(r: LeafRenderer; vmRef: SettingsVM;
   ## `vmRef.setToggle`. The `createRenderEffect` re-runs whenever the
   ## VM's per-item value changes — including programmatic mutations,
   ## once the values are read again after a save.
-  let node = r.createElement("input")
-  r.setAttribute(node, "type", "checkbox")
   let captured = vmRef
   let id = itemId
+  let node = ui(r):
+    input(`type` = "checkbox")
   createRenderEffect proc() =
     let value = captured.toggleValue(id)
     r.setAttribute(node, "data-value", (if value: "true" else: "false"))
@@ -101,40 +106,31 @@ proc numberLeaf*(r: LeafRenderer; vmRef: SettingsVM; itemId: string;
   ## Wrapper `<div>` carrying an `<input type="number">` plus an
   ## optional suffix `<span>`. The visible value mirrors
   ## `vmRef.numberValue(itemId)` via `createRenderEffect`; the change
-  ## listener parses, clamps, and dispatches through
-  ## `vmRef.setNumber(itemId, …)`.
-  let host = r.createElement("div")
-  r.setAttribute(host, "class", "settings-number")
-  r.setAttribute(host, "data-min", $minValue)
-  r.setAttribute(host, "data-max", $maxValue)
-  r.setAttribute(host, "data-step", $stepValue)
-  if suffix.len > 0:
-    r.setAttribute(host, "data-suffix", suffix)
-
-  let inputNode = r.createElement("input")
-  r.setAttribute(inputNode, "type", "number")
-  r.setAttribute(inputNode, "min", $minValue)
-  r.setAttribute(inputNode, "max", $maxValue)
-  r.setAttribute(inputNode, "step", $stepValue)
+  ## listener hands the typed text to `vmRef.submitNumberText(itemId, …)`.
   let captured = vmRef
   let id = itemId
+  let unit = suffix
+  var inputNode: LeafNode
+  let host = ui(r):
+    tdiv(class = "settings-number", `data-min` = $minValue,
+         `data-max` = $maxValue, `data-step` = $stepValue):
+      input(`type` = "number", min = $minValue, max = $maxValue,
+            step = $stepValue, ref = inputNode)
+      if unit.len > 0:
+        span(class = "settings-number-suffix"):
+          text unit
+  if unit.len > 0:
+    r.setAttribute(host, "data-suffix", unit)
+  let control = inputNode
   createRenderEffect proc() =
     let value = captured.numberValue(id)
     r.setAttribute(host, "data-value", $value)
-    r.showValue(inputNode, $value)
-  editableWhenKnown(r, captured, inputNode)
-  r.addEventListener(inputNode, "change", proc() =
+    r.showValue(control, $value)
+  editableWhenKnown(r, captured, control)
+  r.addEventListener(control, "change", proc() =
     if captured.provisional: return
     # The ViewModel parses, refuses non-integers and clamps.
-    discard captured.submitNumberText(id, r.typedValue(inputNode)))
-  r.appendChild(host, inputNode)
-
-  if suffix.len > 0:
-    let suffixNode = r.createElement("span")
-    r.setAttribute(suffixNode, "class", "settings-number-suffix")
-    r.appendChild(suffixNode, r.createTextNode(suffix))
-    r.appendChild(host, suffixNode)
-
+    discard captured.submitNumberText(id, r.typedValue(control)))
   host
 
 # ----------------------------------------------------------------------------
@@ -148,39 +144,38 @@ proc choiceLeaf*(r: LeafRenderer; vmRef: SettingsVM; itemId: string;
   ## the `<select>`'s `value` attribute, kept in sync with
   ## `vmRef.choiceValue(itemId)` via `createRenderEffect`. The `change`
   ## listener forwards the picked value through `vmRef.setChoice(itemId, …)`.
-  let host = r.createElement("div")
-  r.setAttribute(host, "class", "settings-choice")
-  r.setAttribute(host, "data-options", options.join("|"))
-
-  let selectNode = r.createElement("select")
   let captured = vmRef
   let id = itemId
   let capturedOptions = options
+  let optionList = options.join("|")
 
-  # Build option children once; the `selected` attribute on each is
+  # The options are built once; the `selected` attribute on each is
   # repositioned by the createRenderEffect.
-  var optionNodes: seq[LeafNode]
-  for opt in options:
-    let optionNode = r.createElement("option")
-    r.setAttribute(optionNode, "value", opt)
-    r.appendChild(optionNode, r.createTextNode(opt))
-    r.appendChild(selectNode, optionNode)
-    optionNodes.add optionNode
+  var selectNode: LeafNode
+  var optionNodes = newSeq[LeafNode](capturedOptions.len)
+  let host = ui(r):
+    tdiv(class = "settings-choice", `data-options` = optionList):
+      select(ref = selectNode):
+        for i in 0 ..< capturedOptions.len:
+          let opt = capturedOptions[i]
+          option(value = opt, ref = optionNodes[i]):
+            text opt
 
+  let control = selectNode
   createRenderEffect proc() =
     let value = captured.choiceValue(id)
     r.setAttribute(host, "data-value", value)
-    r.showValue(selectNode, value)
-    for i, optionNode in optionNodes:
+    r.showValue(control, value)
+    for i, each in optionNodes:
       if capturedOptions[i] == value:
-        r.setAttribute(optionNode, "selected", "selected")
+        r.setAttribute(each, "selected", "selected")
       else:
-        r.removeAttribute(optionNode, "selected")
+        r.removeAttribute(each, "selected")
 
-  editableWhenKnown(r, captured, selectNode)
-  r.addEventListener(selectNode, "change", proc() =
+  editableWhenKnown(r, captured, control)
+  r.addEventListener(control, "change", proc() =
     if captured.provisional: return
-    let picked = r.typedValue(selectNode)
+    let picked = r.typedValue(control)
     # Reject values not in our options — match the VM's policy.
     var valid = false
     for opt in capturedOptions:
@@ -189,8 +184,6 @@ proc choiceLeaf*(r: LeafRenderer; vmRef: SettingsVM; itemId: string;
         break
     if valid:
       discard captured.setChoice(id, picked))
-
-  r.appendChild(host, selectNode)
   host
 
 # ----------------------------------------------------------------------------
@@ -198,29 +191,21 @@ proc choiceLeaf*(r: LeafRenderer; vmRef: SettingsVM; itemId: string;
 # ----------------------------------------------------------------------------
 
 proc groupContainerLeaf*(r: LeafRenderer): LeafNode =
-  let node = r.createElement("section")
-  r.setAttribute(node, "class", "settings-group")
-  node
+  ui(r):
+    section(class = "settings-group")
 
 proc groupHeaderLeaf*(r: LeafRenderer; label, description: string): LeafNode =
-  let host = r.createElement("header")
-  r.setAttribute(host, "class", "settings-group-header")
-  r.setAttribute(host, "data-label", label)
-  if description.len > 0:
-    r.setAttribute(host, "data-description", description)
-
-  let h2 = r.createElement("h2")
-  r.setAttribute(h2, "class", "settings-group-header-label")
-  r.appendChild(h2, r.createTextNode(label))
-  r.appendChild(host, h2)
-
-  if description.len > 0:
-    let p = r.createElement("p")
-    r.setAttribute(p, "class", "settings-group-header-description")
-    r.appendChild(p, r.createTextNode(description))
-    r.appendChild(host, p)
-
-  host
+  let caption = label
+  let detail = description
+  result = ui(r):
+    header(class = "settings-group-header", `data-label` = caption):
+      h2(class = "settings-group-header-label"):
+        text caption
+      if detail.len > 0:
+        p(class = "settings-group-header-description"):
+          text detail
+  if detail.len > 0:
+    r.setAttribute(result, "data-description", detail)
 
 # ----------------------------------------------------------------------------
 # Status — a failed load (with Retry) and a failed save (with Dismiss)
@@ -231,23 +216,20 @@ const ColorDanger = "#f87171"
 proc statusLine(r: LeafRenderer; testId, buttonTestId,
                 buttonLabel: string; onClick: proc()): tuple[line, text: LeafNode] =
   ## A hidden line with a message and one button.
-  let line = r.createElement("div")
-  r.setAttribute(line, "data-testid", testId)
-  r.setStyle(line, "display", "none")
-  r.setStyle(line, "align-items", "center")
-  r.setStyle(line, "gap", "12px")
-  r.setStyle(line, "color", ColorDanger)
-  let span = r.createElement("span")
-  let text = r.createTextNode("")
-  r.appendChild(span, text)
-  r.appendChild(line, span)
-  let button = r.createElement("button")
-  r.setAttribute(button, "type", "button")
-  r.setAttribute(button, "data-testid", buttonTestId)
-  r.appendChild(button, r.createTextNode(buttonLabel))
-  r.addEventListener(button, "click", onClick)
-  r.appendChild(line, button)
-  (line, text)
+  let lineId = testId
+  let buttonId = buttonTestId
+  let caption = buttonLabel
+  var messageRef, buttonRef: LeafNode
+  let line = ui(r):
+    tdiv(`data-testid` = lineId, display = "none", align_items = "center",
+         gap = "12px", color = ColorDanger):
+      span(ref = messageRef)
+      button(`type` = "button", `data-testid` = buttonId, ref = buttonRef):
+        text caption
+  let message = r.createTextNode("")
+  r.appendChild(messageRef, message)
+  r.addEventListener(buttonRef, "click", onClick)
+  (line, message)
 
 proc statusLeaf*(r: LeafRenderer; vmRef: SettingsVM): LeafNode =
   ## Why the values could not be read, with Retry (`reload`); and the last
@@ -258,15 +240,15 @@ proc statusLeaf*(r: LeafRenderer; vmRef: SettingsVM): LeafNode =
   ## editable, so only the newer values are missing
   ## (`data-error-kind` is `load` or `refresh`).
   let captured = vmRef
-  let host = r.createElement("div")
-  r.setAttribute(host, "class", "settings-status")
-  r.setAttribute(host, "role", "status")
   let load = statusLine(r, "load-error", "retry", "Retry",
     proc() = captured.reload())
   let save = statusLine(r, "write-error", "dismiss-write-error", "Dismiss",
     proc() = captured.dismissError())
-  r.appendChild(host, load.line)
-  r.appendChild(host, save.line)
+  let host = ui(r):
+    tdiv(class = "settings-status", role = "status"):
+      # `raw` places a node built above as a child.
+      raw load.line
+      raw save.line
   createRenderEffect proc() =
     let error = captured.values.error
     let firstLoad = captured.provisional
