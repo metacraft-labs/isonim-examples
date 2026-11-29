@@ -36,7 +36,6 @@ import isonim_render_serve/adapters/freya_input_adapter
 import task_app/core/vm as task_vm
 import task_app/main_freya as task_freya
 import settings_app/core/vm as settings_vm
-import settings_app/core/demo_catalog
 import settings_app/main_freya as settings_freya
 
 import ./common
@@ -56,8 +55,7 @@ proc runFreyaDemo(cfg: LauncherConfig) =
     var settingsAppVm: SettingsVM
     let mountSettings = cfg.demo == "settings"
     if mountSettings:
-      let catalog = buildDemoSettingsCatalog()
-      settingsAppVm = newSettingsVM(catalog)
+      settingsAppVm = newLauncherSettingsVM()
     else:
       taskAppVm = newLauncherTaskVM()
 

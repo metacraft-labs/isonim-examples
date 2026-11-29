@@ -4,8 +4,8 @@
 ## The VM is intentionally small: four signals matching the four
 ## fields of ``ChromeIconsSchema``. There is no async surface — the
 ## chrome-icons demo is preview-only and has no persistent state, so
-## the EX-M17 ``FakeDb`` / ``Resource`` machinery the settings demo
-## uses is unnecessary here.
+## the injected services and async values the settings demo uses are
+## unnecessary here.
 ##
 ## The setter procs *clamp* / *reject* inputs the same way
 ## ``SettingsVM`` does — out-of-range numbers clamp, unknown iconSet

@@ -31,7 +31,6 @@
 import std/unittest
 
 when defined(macosx):
-  import services/fake_db
   import settings_app/core/vm
   import settings_app/core/demo_catalog
   import settings_app/main_cocoa as cocoa_app
@@ -170,8 +169,8 @@ when defined(macosx):
 
   proc seedVm(): (SettingsVM, AsyncDriver) =
     let drv = newAsyncDriver(seed = 42)
-    drv.db.seedSettings(buildDemoSettingsCatalog())
-    let vm = newSettingsVM(drv.db)
+    drv.seedSettings(buildDemoSettingsCatalog())
+    let vm = newSettingsVM(drv.settingsServices, drv.settingsCatalog)
     (vm, drv)
 
   # ----------------------------------------------------------------------------

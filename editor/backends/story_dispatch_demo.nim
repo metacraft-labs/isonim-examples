@@ -13,6 +13,13 @@
 ## network profile, as the editor's web preview does — opens the state's
 ## filter and draft, and reads the list again. The ViewModel's signals
 ## are never written from here.
+##
+## Settings app: the same, over the settings stand-in
+## (`newLauncherSettingsVM`). A settings story is one of the app's editor
+## states (`settings_app/editor_states.nim`); selecting it puts the
+## ViewModel over that state's stand-in — its stored values, failing
+## operations and network profile — opens the state's group and reads the
+## values again, so "Toggle / On" shows the toggle on.
 
 import std/[json, strutils]
 
@@ -27,6 +34,7 @@ import task_app/core/story_ids as task_ids
 import task_app/editor_states as task_states
 import settings_app/core/vm as settings_vm
 import settings_app/core/story_ids as settings_ids
+import settings_app/editor_states as settings_states
 
 # ---------------------------------------------------------------------------
 # Task app story dispatch.
@@ -109,27 +117,68 @@ proc applyTaskStory*(vm: TaskAppVM; storyId: string) =
 # Settings app story dispatch.
 # ---------------------------------------------------------------------------
 
+type
+  LauncherSettingsBackend = ref object
+    ## The services behind one launcher settings ViewModel: the stand-in of
+    ## the story shown now (see `LauncherTaskBackend`).
+    current: SettingsServices
+
+var launcherSettingsBackends {.threadvar.}:
+  seq[tuple[vm: SettingsVM, backend: LauncherSettingsBackend]]
+  ## The backend behind each launcher settings ViewModel.
+
+proc backendOf(vm: SettingsVM): LauncherSettingsBackend =
+  for entry in launcherSettingsBackends:
+    if entry.vm == vm: return entry.backend
+
+proc forwarding(b: LauncherSettingsBackend): SettingsServices =
+  ## Services that call whichever stand-in `b` holds at the time of the call.
+  SettingsServices(
+    loadSettings: proc(): PlatformFuture[SettingsValues] =
+      b.current.loadSettings(),
+    saveSetting: proc(id: string; value: JsonNode): PlatformFuture[JsonNode] =
+      b.current.saveSetting(id, value))
+
+proc standInFor(state: SettingsEditorState): SettingsServices =
+  ## The stand-in of `state`, behind its network profile (none for the
+  ## instant profile, so one turn of the event loop shows its answer).
+  result = newSettingsStandIn(state.params)
+  if state.profile != InstantNetwork:
+    result = result.withNetwork(state.profile)
+
+proc newLauncherSettingsVM*(): SettingsVM =
+  ## The settings ViewModel a launcher mounts: over the Preferences state's
+  ## stand-in (the catalog's defaults, instant), read before the first
+  ## frame.
+  var prefs: SettingsEditorState
+  doAssert findSettingsEditorState(
+    settings_ids.SettingsAppPagesPreferences, prefs),
+    "the settings app's editor states have no Preferences page"
+  let backend = LauncherSettingsBackend(current: standInFor(prefs))
+  result = newSettingsVM(backend.forwarding, prefs.params.catalog,
+                         prefs.activeGroup)
+  launcherSettingsBackends.add (vm: result, backend: backend)
+  settle()
+
 proc applySettingsStory*(vm: SettingsVM; storyId: string) =
+  ## Show the editor state of `storyId`: its stand-in (stored values,
+  ## failing operations, connection) and its group. Story ids without a
+  ## state (flows, foundations) keep the current state, with a stderr
+  ## warning. A ViewModel not built by `newLauncherSettingsVM` only
+  ## switches group.
   if vm == nil: return
-  case storyId
-  of settings_ids.SettingsAppPagesPreferences,
-     settings_ids.SettingsAppPagesAppearanceGroup,
-     settings_ids.SettingsAppGroupAppearance,
-     settings_ids.SettingsAppToggleItemOff,
-     settings_ids.SettingsAppToggleItemOn,
-     settings_ids.SettingsAppChoiceItemDefault,
-     settings_ids.SettingsAppChoiceItemAlternate,
-     settings_ids.SettingsAppNumberItemDefault,
-     settings_ids.SettingsAppNumberItemClamped:
-    discard vm.setActiveGroup("appearance")
-  of settings_ids.SettingsAppPagesEditorGroup,
-     settings_ids.SettingsAppGroupEditor:
-    discard vm.setActiveGroup("editor")
-  of settings_ids.SettingsAppGroupNotifications:
-    discard vm.setActiveGroup("notifications")
-  else:
+  var state: SettingsEditorState
+  if not findSettingsEditorState(storyId, state):
     stderr.writeLine "launcher: unknown settings_app storyId \"" &
                       storyId & "\" — keeping current active group"
+    return
+  let backend = vm.backendOf
+  if backend != nil:
+    backend.current = standInFor(state)
+  discard vm.setActiveGroup(state.activeGroup)
+  if backend != nil:
+    vm.refreshSnapshot()
+    settle()
 
 # ---------------------------------------------------------------------------
 # Mutation dispatch — small, conservative table; per-renderer follow-up

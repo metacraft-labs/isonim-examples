@@ -24,7 +24,6 @@ when defined(macosx):
   import task_app/core/vm as task_vm
   import task_app/main_cocoa as task_cocoa
   import settings_app/core/vm as settings_vm
-  import settings_app/core/demo_catalog
   import settings_app/main_cocoa as settings_cocoa
 
   import ./common
@@ -45,8 +44,7 @@ when defined(macosx):
       var settingsAppVm: SettingsVM
       case cfg.demo
       of "settings":
-        let catalog = buildDemoSettingsCatalog()
-        settingsAppVm = newSettingsVM(catalog)
+        settingsAppVm = newLauncherSettingsVM()
         root = settings_cocoa.buildSettingsApp(r, settingsAppVm)
       else:
         taskAppVm = newLauncherTaskVM()

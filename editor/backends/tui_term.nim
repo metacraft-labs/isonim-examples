@@ -51,7 +51,6 @@ import isonim_tui_serve
 import task_app/core/vm as task_vm
 import task_app/main_tui as task_tui
 import settings_app/core/vm as settings_vm
-import settings_app/core/demo_catalog
 import settings_app/main_tui as settings_tui
 
 import ./story_dispatch_demo
@@ -168,8 +167,7 @@ proc runTuiTerm(args: LauncherArgs) =
     var settingsAppVm: SettingsVM
     case args.demo
     of "settings":
-      let catalog = buildDemoSettingsCatalog()
-      settingsAppVm = newSettingsVM(catalog)
+      settingsAppVm = newLauncherSettingsVM()
       discard settings_tui.runSettingsApp(harness, settingsAppVm)
     else:
       taskAppVm = newLauncherTaskVM()

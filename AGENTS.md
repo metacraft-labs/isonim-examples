@@ -136,7 +136,8 @@ Per-backend dispatch convention: one launcher per Linux backend
 (`build/backends/isonim-examples-{web,tui,gpui,freya}`). Each
 launcher constructs the real demo Layer-4 composition for its
 renderer (a `TaskAppVM` over the task stand-in, opening on three sample
-tasks, or the `SettingsVM` with the demo catalog when `--demo=settings`), wraps
+tasks, or a `SettingsVM` over the settings stand-in with the demo catalog
+when `--demo=settings`), wraps
 the resulting tree in the matching `isonim-render-serve` adapter
 (TUI rasteriser, GPUI tree raster, Freya tree raster, web stub
 fingerprint), and streams real demo frames to the bridge.
@@ -278,8 +279,9 @@ task_app/editor_states.nim  # each task story: stand-in params + profile
   answered, so the old list stays shown, and the answer to a replaced read
   never shows.
 - Writes run side by side, and `pendingOps` counts those in flight. That
-  count is kept by one helper in `vm.nim`, from each write's outcome; it is
-  not an action from `isonim/services/actions`, because an action runs its
+  count, and `lastError`, are kept by one helper shared with the settings
+  app (`services/tracked_writes.nim`), from each write's outcome; it is not
+  an action from `isonim/services/actions`, because an action runs its
   calls one at a time per lane and tells only whether it is busy.
 - Each task story in the editor (the pages, and the TaskInput / FilterBar /
   TaskList / SummaryBar component stories) is an editor state:
@@ -296,6 +298,53 @@ task_app/editor_states.nim  # each task story: stand-in params + profile
   and `tests/test_vm_round_trip.nim` (the real service behind the network
   simulator), `tests/test_task_app_editor_states.nim` (every state).
 
+## The settings app over the same practice
+
+`settings_app/` follows the same shape, for a screen whose schema (the
+catalog of groups and items) is known up front and whose values are read
+and written through services:
+
+```text
+settings_app/core/
+  services.nim          # SettingsServices: load the values, save one
+  real_service.nim      # SettingsStore and the service over it (no latency)
+  standin.nim           # the ONE stand-in, parametric (catalog, overrides, failures)
+  network_services.nim  # the interface behind a simulated connection
+  vm.nim                # the ViewModel
+settings_app/editor_states.nim  # each settings story: stand-in params + profile
+```
+
+- The catalog is a constructor argument (`newSettingsVM(services,
+  catalog, activeGroup)`), not a service answer: it is the screen's
+  schema, so group switching and validation (numbers clamped, unknown
+  choices rejected) stay synchronous. `newSettingsVM(catalog)` builds one
+  over the stand-in with the catalog's defaults.
+- The values are an async value over `loadSettings` whose placeholder is
+  the catalog's defaults; `valuesState` (`loading`, `refreshing`, `ready`,
+  `failed`) and `loading` are derived from it. The per-item accessors
+  (`toggleValue`, `numberValue`, `choiceValue`) are tracked reads, so a
+  leaf re-renders when a saved write reads the values again.
+- Writes (`setToggle`, `setNumber`, `setChoice`, `resetDefaults`) run side
+  by side through the same `services/tracked_writes.nim` helper as the task
+  app's.
+- Each settings story (the pages, and the Group / ToggleItem / ChoiceItem /
+  NumberItem component stories) is an editor state: the stand-in with the
+  values that differ from the defaults, its failing operations and a
+  network profile. The native launchers show a story by putting their one
+  ViewModel over that state's stand-in and opening its group, so
+  "ToggleItem / On" shows the toggle on.
+- On Android, rebuilding the screen disposes of the previous View's root
+  (`settings_app/android/view_root.nim`) while the ViewModel is kept.
+- No settings View shows the loading or error state yet; `valuesState`,
+  `loading`, `pendingOps` and `lastError` are there for one.
+- Tests: `tests/test_settings_vm_with_mocks.nim` (a recording mock),
+  `tests/test_settings_app_async_vm.nim` and
+  `tests/test_settings_vm_round_trip.nim` (the real service behind the
+  network simulator), `tests/test_settings_editor_states.nim` (every
+  state), `tests/test_settings_android_view_root.nim`. The services
+  themselves, behind the network simulator and with scripted failures,
+  are covered by `tests/test_demo_services.nim`.
+
 ## Testing async ViewModels
 
 The canonical example is `tests/test_async_perf_demo.nim`. Read it to
@@ -306,9 +355,12 @@ learn the pattern:
    clock, the task app's services (the real task service over
    `drv.store`, behind the network simulator with a seeded 30-50 ms
    connection; `drv.scriptFailure` makes an operation's next calls fail)
-   and the settings app's seeded `FakeDb` (`drv.db`).
+   and the settings app's services (the real settings service over
+   `drv.settingsStore`, behind the same connection; `drv.seedSettings`
+   fills the store with a catalog's defaults).
 3. Construct the VM over the driver's services
-   (`newTaskAppVM(drv.taskServices)`, `newSettingsVM(drv.db)`).
+   (`newTaskAppVM(drv.taskServices)`,
+   `newSettingsVM(drv.settingsServices, drv.settingsCatalog)`).
 4. After each VM action, call `drv.flush()` to advance the clock and
    drain pending callbacks.
 5. Assert against VM signals — they reflect the post-async state.

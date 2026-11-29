@@ -17,7 +17,8 @@
 ##   `setInputText` (and `inputText` cleared when an added task is saved).
 ## - `pendingOps` — how many writes are in flight; `lastError` — the
 ##   message of the last write that failed, `none` once a later write
-##   succeeds. Both are written in one place, `write` below.
+##   succeeds. Both are written in one place, the shared `trackWrite`
+##   (`services/tracked_writes`) that `write` below calls.
 ##
 ## Writes (`addTask`, `toggleTask`, `removeTask`, `clearCompleted`) call
 ## the service and, once it has answered, read the list again quietly: the
@@ -34,8 +35,9 @@
 import std/options
 
 import isonim/viewmodel
-import isonim/core/[signals, computation, batch]
+import isonim/core/[signals, computation]
 import isonim/services/async_value
+import services/tracked_writes
 
 import task_app/core/services
 import task_app/core/standin
@@ -63,9 +65,9 @@ type
     filter*: Signal[FilterMode]
     inputText*: Signal[string]
     pendingOps*: Signal[int]
-      ## Writes in flight. Written only by `write`.
+      ## Writes in flight. Written only by `trackWrite`.
     lastError*: Signal[Option[string]]
-      ## The last failed write's message. Written only by `write`.
+      ## The last failed write's message. Written only by `trackWrite`.
 
 # ----------------------------------------------------------------------------
 # Construction
@@ -112,42 +114,14 @@ proc newTaskAppVM*(): TaskAppVM =
 
 proc write[T](vm: TaskAppVM; call: proc(): PlatformFuture[T];
               answered: proc(value: T) = nil) =
-  ## Run one write and record its progress: `pendingOps` counts it until it
-  ## settles; then, in one batch, an answer clears `lastError`, runs
+  ## Run one write (`services/tracked_writes`): `pendingOps` counts it until
+  ## it settles; then, in one batch, an answer clears `lastError`, runs
   ## `answered` and reads the list again quietly, and a failure sets
-  ## `lastError`. Owned by the ViewModel: after dispose it writes nothing.
-  ##
-  ## Not an action (`isonim/services/actions`): an action runs its calls
-  ## one at a time per lane and tells only whether it is busy, while the
-  ## task app lets writes run side by side and shows how many are in
-  ## flight. So the count is kept here, from each write's outcome.
-  proc settle(outcome: Outcome[T]) =
-    batch proc() =
-      vm.pendingOps.val = vm.pendingOps.value - 1
-      case outcome.kind
-      of OutcomeKind.answered:
-        vm.lastError.val = none(string)
-        if answered != nil: answered(outcome.value)
-        vm.tasks.refresh()
-      else:
-        vm.lastError.val = some(outcome.error)
-
-  vm.pendingOps.val = vm.pendingOps.value + 1
-  var future: PlatformFuture[T]
-  try:
-    future = call()
-  except CatchableError as e:
-    settle(Outcome[T](kind: OutcomeKind.failed, error: e.msg))
-    return
-  if future.isNil:
-    settle(Outcome[T](kind: OutcomeKind.failed,
-                      error: "the service returned no future"))
-    return
-  vm.own(future,
+  ## `lastError`. After dispose it writes nothing.
+  trackWrite(vm, vm.pendingOps, vm.lastError, call,
     proc(value: T) =
-      settle(Outcome[T](kind: OutcomeKind.answered, value: value)),
-    proc(message: string) =
-      settle(Outcome[T](kind: OutcomeKind.failed, error: message)))
+      if answered != nil: answered(value)
+      vm.tasks.refresh())
 
 # ----------------------------------------------------------------------------
 # Actions (change the VM through these — never write its signals from

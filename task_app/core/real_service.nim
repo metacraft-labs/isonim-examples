@@ -11,11 +11,11 @@
 ## not to the store, so a slower network is simulated by wrapping the
 ## services in `network_services.withNetwork`.
 
-import isonim/services/deferred
+import services/answers
 
 import ./services
 
-export services
+export services, answers
 
 type
   TaskStore* = ref object
@@ -65,20 +65,6 @@ proc clearCompleted*(store: TaskStore): int =
     if not t.completed: kept.add t
   result = store.tasks.len - kept.len
   store.tasks = kept
-
-proc answer*[T](value: T): PlatformFuture[T] =
-  ## A future already settled with `value`. Its callbacks run on the next
-  ## turn of the event loop (a promise's on the JS backend), so callers
-  ## see the same order of events as over a network.
-  let d = newDeferred[T]()
-  d.resolve(value)
-  d.future
-
-proc answerError*[T](message: string): PlatformFuture[T] =
-  ## A future already failed with `message`.
-  let d = newDeferred[T]()
-  d.reject(message)
-  d.future
 
 proc newTaskService*(store: TaskStore): TaskServices =
   ## The service the product runs, over `store`.

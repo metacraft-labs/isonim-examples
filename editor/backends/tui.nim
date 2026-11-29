@@ -49,7 +49,6 @@ import isonim_render_serve/adapters/tui_adapter
 import task_app/core/vm as task_vm
 import task_app/main_tui as task_tui
 import settings_app/core/vm as settings_vm
-import settings_app/core/demo_catalog
 import settings_app/main_tui as settings_tui
 
 import ./common
@@ -79,8 +78,7 @@ proc runTuiDemo(cfg: LauncherConfig) =
     var settingsAppVm: SettingsVM
     let mountSettings = cfg.demo == "settings"
     if mountSettings:
-      let catalog = buildDemoSettingsCatalog()
-      settingsAppVm = newSettingsVM(catalog)
+      settingsAppVm = newLauncherSettingsVM()
     else:
       taskAppVm = newLauncherTaskVM()
 

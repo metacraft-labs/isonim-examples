@@ -7,16 +7,11 @@
 ## in a test) and no implementation carries delays of its own.
 
 import isonim/services/network
+import services/demo_network
 
 import ./services
 
-export network, services
-
-const
-  DemoNetwork* = NetworkProfile(name: "demo", label: "Demo",
-    latencyMs: 30, jitterMs: 20)
-    ## The connection the demo apps assume by default: every answer arrives
-    ## 30 to 50 ms after the request.
+export network, demo_network, services
 
 proc boolSize(v: bool): int = 8
 proc intSize(v: int): int = 8

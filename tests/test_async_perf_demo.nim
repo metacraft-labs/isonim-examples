@@ -88,7 +88,6 @@
 import std/[options, sequtils, times, unittest]
 
 import isonim/core/signals
-import isonim/core/resource
 
 # Pull in the NE-Time-M0 facade — `withTimeout`, `scheduleEvery`,
 # `cancelTimer`, `TimerHandle` — that the two new cases at the end of
@@ -96,7 +95,6 @@ import isonim/core/resource
 # uses only `sleepFor` (re-exported via `nim_everywhere`).
 import nim_everywhere/time
 
-import services/fake_db
 import task_app/core/vm as task_vm
 import settings_app/core/vm as settings_vm
 import settings_app/core/demo_catalog
@@ -316,19 +314,19 @@ suite "EX-M18: Fake-time async test patterns":
 
   test "settings VM exhibits the same patterns":
     ## A brief mirror for the settings app, so readers see the
-    ## pattern isn't task-app-specific. Every async ViewModel that
-    ## consumes `FakeDb` + `Resource[T]` tests the same way.
+    ## pattern isn't task-app-specific. Every async ViewModel over
+    ## injected services tests the same way.
     let drv = newAsyncDriver(seed = 42)
     defer: drv.shutdown()
-    drv.db.seedSettings(buildDemoSettingsCatalog())
-    let vm = newSettingsVM(drv.db)
+    drv.seedSettings(buildDemoSettingsCatalog())
+    let vm = newSettingsVM(drv.settingsServices, drv.settingsCatalog)
     drv.flush()
 
-    check vm.catalogResource.state.val == rsReady
+    check vm.valuesState.val == SettingsLoadState.ready
     check vm.lastError.val.isNone
 
     # Mutate a toggle, a number, and a choice. Each routes through
-    # fake_db; each requires its own flush before the VM's per-item
+    # the settings service; each requires its own flush before the VM's per-item
     # accessor reflects the new value.
     discard vm.setToggle("appearance.dark_mode", true)
     drv.flush()
@@ -351,11 +349,11 @@ suite "EX-M18: Fake-time async test patterns":
     ## so one `scriptFailure` arms the next write of any kind.
     let drv = newAsyncDriver(seed = 42)
     defer: drv.shutdown()
-    drv.db.seedSettings(buildDemoSettingsCatalog())
-    let vm = newSettingsVM(drv.db)
+    drv.seedSettings(buildDemoSettingsCatalog())
+    let vm = newSettingsVM(drv.settingsServices, drv.settingsCatalog)
     drv.flush()
 
-    drv.db.scriptFailure("saveSetting")
+    drv.scriptFailure("saveSetting")
     discard vm.setToggle("appearance.dark_mode", true)
     drv.flush()
     check vm.lastError.val.isSome
@@ -438,7 +436,7 @@ suite "EX-M18: Fake-time async test patterns":
     check count == 10
 
   test "withTimeout returns none when the underlying op blows the deadline":
-    ## A simulated 200 ms `fake_db` op wrapped in `withTimeout(100)`.
+    ## A simulated 200 ms service call wrapped in `withTimeout(100)`.
     ## After advancing 100 ms the wrapper resolves to `none(seq[Task])`
     ## (the deadline won). After advancing another 200 ms the original
     ## op's late completion is observable on the inner future, but the
@@ -446,8 +444,8 @@ suite "EX-M18: Fake-time async test patterns":
     ## `withTimeout` ensures the wrapper resolves at most once.
     ##
     ## This is the cross-of-two-patterns case: the AsyncDriver's fake
-    ## clock supplies the 200 ms latency (via `fake_db.scheduleResult`
-    ## → `sleepFor(latency)`), AND the deadline future inside
+    ## clock supplies the 200 ms latency (the network simulator in front
+    ## of the task service schedules the answer), AND the deadline future inside
     ## `withTimeout` also routes through the fake clock. Both observe
     ## the same `advance()` call sequence, so the race resolves
     ## deterministically.
@@ -457,17 +455,17 @@ suite "EX-M18: Fake-time async test patterns":
     ## structure (some on timely completion, none on deadline miss,
     ## error propagation on failure) is identical.
 
-    # latencyMin == latencyMax == 200 forces every fake_db op to take
+    # latencyMin == latencyMax == 200 forces every service call to take
     # exactly 200 ms — no RNG noise to complicate the deadline race.
     let drv = newAsyncDriver(seed = 42, latencyMin = 200, latencyMax = 200)
     defer: drv.shutdown()
 
     # Seed the store so loadTasks has something to return.
-    drv.db.tasks.add Task(id: drv.db.allocTaskId(), name: "alpha",
+    drv.store.tasks.add Task(id: drv.store.allocTaskId(), name: "alpha",
                           completed: false)
 
     # Fire the inner op. It will take 200 ms of simulated time.
-    let innerFut = drv.db.loadTasks()
+    let innerFut = drv.taskServices.loadTasks()
 
     # Wrap with a 100 ms deadline. The wrapper resolves to none() at
     # fake t=100 (deadline first); the inner completes at fake t=200.

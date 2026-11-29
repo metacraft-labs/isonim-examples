@@ -1,114 +1,135 @@
-## settings_app/core/vm.nim — Layer-3.5 ViewModel (pure logic).
+## settings_app/core/vm.nim — the settings app's ViewModel (Layer 3.5,
+## pure logic).
 ##
-## EX-M17: catalog values are sourced from a `FakeDb` and surfaced
-## through a `Resource[SettingsSnapshot]`. Mutation actions (`setToggle`,
-## `setNumber`, `setChoice`) are now async — they enqueue the write
-## through the db and refresh the resource on completion.
+## The ViewModel holds the screen's state and reaches the outside world only
+## through the `SettingsServices` it is given (see `services.nim` for which
+## implementation runs where). It never sleeps, never builds fixture data
+## and never knows whether a network is simulated.
 ##
-## Reactive surface (the components / leaves subscribe to):
+## Reactive surface (what the components / leaves read):
 ##
-##   * `vm.catalogResource: Resource[SettingsSnapshot]` — the loaded
-##     catalog + per-item values, async-fetched.
-##   * `vm.activeGroupId: Signal[string]` — local UI state.
-##   * `vm.pendingOps: Signal[int]` — in-flight writes.
-##   * `vm.lastError: Signal[Option[string]]` — UI-friendly error.
+## - `catalog` — the groups and items, given at construction and never
+##   changed: the schema the screen is built from and validated against.
+## - `values` — every item's value, an async value
+##   (`isonim/services/async_value`) over `loadSettings`. Until the first
+##   answer it shows the catalog's defaults (its placeholder), and the
+##   values shown stay shown while they are read again.
+## - `valuesState` — where the values are: `loading` (no answer yet),
+##   `refreshing` (shown, and read again after a write), `ready` or
+##   `failed`. Derived from `values`; no action writes it.
+## - `activeGroupId` — local state, written by `setActiveGroup`.
+## - `pendingOps` — how many writes are in flight; `lastError` — the
+##   message of the last write that failed, `none` once a later write
+##   succeeds. Both are written in one place, the shared `trackWrite`
+##   (`services/tracked_writes`).
 ##
-## Per-item value accessors (`toggleValue`, `numberValue`,
-## `choiceValue`) remain — they now read from the loaded snapshot's
-## tables. The leaves subscribe to these accessors directly via
-## `createRenderEffect`, so a programmatic mutation (post-load by the
-## db) propagates to the rendered DOM without a re-mount.
+## Per-item value accessors (`toggleValue`, `numberValue`, `choiceValue`)
+## are tracked reads of `values`, so a leaf that reads one in a
+## `createRenderEffect` re-runs when the values are read again after a
+## write, without a re-mount.
 ##
-## Validation policy (unchanged):
-##   * Number writes are *clamped* before being sent to the db.
-##   * Choice writes are *rejected* when the value is not in
-##     `choiceOptions` — the action returns `false` and no db op is
-##     enqueued.
-##   * Unknown item ids return `false` with no signal mutation.
+## Writes (`setToggle`, `setNumber`, `setChoice`, `resetDefaults`) call the
+## service and, once it has answered, read the values again quietly. They
+## run side by side. Everything a settled write changes is written in one
+## batch, so a View sees it in one frame. The answer to a read that was
+## replaced by a newer one is never shown. Once the ViewModel is disposed,
+## no answer writes to it.
+##
+## Validation:
+##   * Number writes are *clamped* to the item's range before being sent.
+##   * Choice writes are *rejected* when the value is not one of the item's
+##     options — the action returns `false` and nothing is sent.
+##   * Unknown item ids, or an id of another kind, return `false` and send
+##     nothing.
 
 import std/algorithm
 import std/json
 import std/options
 import std/tables
 
-import isonim/core/signals
-import isonim/core/resource
-import nim_everywhere/async_compat
+import isonim/viewmodel
+import isonim/core/[signals, computation]
+import isonim/services/async_value
+import services/tracked_writes
 
 import ./types
-import services/fake_db
+import ./services
+import ./standin
 
-export types, resource, options
-export fake_db.FakeDb, fake_db.newFakeDb, fake_db.scriptFailure, fake_db.seedSettings
+export types, services, standin, options, viewmodel, signals, computation,
+  async_value
 
 type
-  SettingsVM* = ref object
-    ## Reactive ViewModel for the settings demo. The `catalog`
-    ## reference is shared across the lifetime of the VM and is
-    ## treated as immutable. Per-item values are fetched async from
-    ## `db` and surface through three derived signals so the leaves
-    ## can subscribe per-item rather than rebuilding the whole pane.
-    db*: FakeDb
+  SettingsLoadState* {.pure.} = enum
+    ## Where the values are.
+    loading     ## Asked, no answer yet: the catalog's defaults are shown.
+    refreshing  ## Values are shown, and they are being read again.
+    ready       ## The values shown are the store's latest answer.
+    failed      ## The last read failed; `values.error` says why.
+
+  SettingsVM* = ref object of ViewModel
+    ## Reactive ViewModel for the settings demo. `catalog` is shared for
+    ## the ViewModel's life and treated as immutable.
+    services: SettingsServices
     catalog*: SettingsCatalog
-    catalogResource*: Resource[SettingsSnapshot]
+    values*: AsyncValue[SettingsValues]
+    valuesState*: Memo[SettingsLoadState]
     activeGroupId*: Signal[string]
     pendingOps*: Signal[int]
+      ## Writes in flight. Written only by `trackWrite`.
     lastError*: Signal[Option[string]]
+      ## The last failed write's message. Written only by `trackWrite`.
 
 # ----------------------------------------------------------------------------
 # Construction
 # ----------------------------------------------------------------------------
 
-proc newSettingsVM*(db: FakeDb): SettingsVM =
-  ## Construct a VM bound to `db`. The initial settings load fires
-  ## immediately; under `FakeAsyncContext` the VM sits in rsPending
-  ## until the test advances the clock.
-  if db.settings == nil:
-    raise newException(CatchableError,
-      "newSettingsVM: FakeDb has no settings catalog — call seedSettings(db, catalog) first")
-  result = SettingsVM(
-    db: db,
-    catalog: db.settings,
-    activeGroupId: createSignal[string](db.settings.firstGroupId),
-    pendingOps: createSignal[int](0),
-    lastError: createSignal[Option[string]](none(string)))
-  let dbRef = db
-  result.catalogResource = createResource[SettingsSnapshot](
-    proc(info: ResourceFetcherInfo[SettingsSnapshot]):
-        PlatformFuture[SettingsSnapshot] =
-      dbRef.loadSettings(),
-    initialValue = SettingsSnapshot(
-      catalog: db.settings,
-      toggles: db.settingsToggles,
-      numbers: db.settingsNumbers,
-      choices: db.settingsChoices))
+proc newSettingsVM*(services: SettingsServices; catalog: SettingsCatalog;
+                    activeGroup = ""): SettingsVM =
+  ## A ViewModel over `services` for the items of `catalog`, showing the
+  ## group `activeGroup` (the first group when it is empty or unknown). The
+  ## values are read at once; until they answer, `valuesState` is
+  ## `loading` and the catalog's defaults are shown.
+  if catalog == nil:
+    raise newException(ValueError, "newSettingsVM: no settings catalog")
+  if services == nil:
+    raise newException(ValueError, "newSettingsVM: no settings services")
+  let firstGroup =
+    if activeGroup.len > 0 and catalog.hasGroup(activeGroup): activeGroup
+    else: catalog.firstGroupId
+  result = withViewModel proc(dispose: proc()): SettingsVM =
+    let vm = SettingsVM(
+      services: services,
+      catalog: catalog,
+      activeGroupId: createSignal(firstGroup),
+      pendingOps: createSignal(0),
+      lastError: createSignal(none(string)),
+      disposeProc: dispose)
+    # The values have no parameter: one question, asked again by `refresh`.
+    vm.values = createAsync(
+      proc(): bool = true,
+      proc(all: bool): PlatformFuture[SettingsValues] =
+        services.loadSettings(),
+      placeholder = some(catalog.defaultValues))
+    vm.valuesState = createMemo(proc(): SettingsLoadState =
+      case vm.values.status
+      of AsyncStatus.idle, AsyncStatus.loading: SettingsLoadState.loading
+      of AsyncStatus.pending: SettingsLoadState.refreshing
+      of AsyncStatus.ready:
+        (if vm.values.inFlight: SettingsLoadState.refreshing
+         else: SettingsLoadState.ready)
+      of AsyncStatus.failed: SettingsLoadState.failed)
+    vm
 
 proc newSettingsVM*(catalog: SettingsCatalog): SettingsVM =
-  ## Convenience overload: build a zero-latency db, seed it with the
-  ## catalog defaults, and construct the VM. Mirrors the EX-M16-era
-  ## constructor for tests that don't care about the async surface.
-  let db = newFakeDb(seed = 1, latencyMin = 0, latencyMax = 0)
-  db.seedSettings(catalog)
-  newSettingsVM(db)
-
-# ----------------------------------------------------------------------------
-# Async write helpers
-# ----------------------------------------------------------------------------
-
-proc beginOp(vm: SettingsVM) =
-  vm.pendingOps.val = vm.pendingOps.val + 1
-
-proc endOpOk(vm: SettingsVM) =
-  vm.pendingOps.val = vm.pendingOps.val - 1
-  vm.lastError.val = none(string)
-
-proc endOpFail(vm: SettingsVM; msg: string) =
-  vm.pendingOps.val = vm.pendingOps.val - 1
-  vm.lastError.val = some(msg)
+  ## A ViewModel over the stand-in with `catalog`'s defaults and no network
+  ## delay. The defaults are shown from the start; the stand-in's answer
+  ## (the same values) arrives on the next turn of the event loop.
+  newSettingsVM(newSettingsStandIn(settingsStandInParams(catalog)), catalog)
 
 # ----------------------------------------------------------------------------
 # Internal helpers — find the catalog item for a given id and confirm
-# it is of the expected kind.
+# it is of the expected kind; send one write.
 # ----------------------------------------------------------------------------
 
 proc lookupItem(vm: SettingsVM; itemId: string;
@@ -123,12 +144,22 @@ proc lookupItem(vm: SettingsVM; itemId: string;
         return true
   false
 
+proc write(vm: SettingsVM; itemId: string; value: JsonNode) =
+  ## Save `value` for `itemId` (`services/tracked_writes`): `pendingOps`
+  ## counts it until it settles; then, in one batch, an answer clears
+  ## `lastError` and reads the values again quietly, and a failure sets
+  ## `lastError`. After dispose it writes nothing.
+  trackWrite(vm, vm.pendingOps, vm.lastError,
+    proc(): PlatformFuture[JsonNode] = vm.services.saveSetting(itemId, value),
+    proc(stored: JsonNode) = vm.values.refresh())
+
 # ----------------------------------------------------------------------------
-# Actions
+# Actions (change the VM through these — never write its signals from
+# outside the VM module).
 # ----------------------------------------------------------------------------
 
 proc setActiveGroup*(vm: SettingsVM; groupId: string): bool {.discardable.} =
-  ## Switch the focused group. Local-only state — no db involvement.
+  ## Switch the focused group. Local-only state — no service involved.
   if not vm.catalog.hasGroup(groupId):
     return false
   vm.activeGroupId.val = groupId
@@ -136,72 +167,41 @@ proc setActiveGroup*(vm: SettingsVM; groupId: string): bool {.discardable.} =
 
 proc setToggle*(vm: SettingsVM; itemId: string; value: bool): bool
               {.discardable.} =
-  ## Write a toggle item asynchronously. Returns `false` (and does not
-  ## enqueue) if the id is unknown or refers to a non-toggle item.
-  ## Otherwise enqueues a `saveSetting` op, refreshes the snapshot on
-  ## success, and updates `lastError` on failure.
+  ## Save a toggle item. Returns `false` (and sends nothing) if the id is
+  ## unknown or refers to a non-toggle item.
   var item: SettingsItem
   if not vm.lookupItem(itemId, sikToggle, item):
     return false
-  vm.beginOp()
-  let vmRef = vm
-  vm.db.saveSetting(itemId, %value).onCompleteVoid(
-    onSuccess = proc() =
-      vmRef.catalogResource.refresh()
-      vmRef.endOpOk(),
-    onError = proc(msg: string) =
-      vmRef.endOpFail(msg))
+  vm.write(itemId, %value)
   true
 
 proc setNumber*(vm: SettingsVM; itemId: string; value: int): bool
               {.discardable.} =
-  ## Write a number item. The value is clamped to the item's
-  ## `[numberMin, numberMax]` range before being sent to the db.
+  ## Save a number item, clamped to the item's `[numberMin, numberMax]`.
   var item: SettingsItem
   if not vm.lookupItem(itemId, sikNumber, item):
     return false
   var clamped = value
   if clamped < item.numberMin: clamped = item.numberMin
   if clamped > item.numberMax: clamped = item.numberMax
-  vm.beginOp()
-  let vmRef = vm
-  vm.db.saveSetting(itemId, %clamped).onCompleteVoid(
-    onSuccess = proc() =
-      vmRef.catalogResource.refresh()
-      vmRef.endOpOk(),
-    onError = proc(msg: string) =
-      vmRef.endOpFail(msg))
+  vm.write(itemId, %clamped)
   true
 
 proc setChoice*(vm: SettingsVM; itemId: string; value: string): bool
               {.discardable.} =
-  ## Write a choice item. Rejects values outside `choiceOptions` with
-  ## `false` (no db op enqueued).
+  ## Save a choice item. Rejects values outside `choiceOptions` with
+  ## `false` (nothing sent).
   var item: SettingsItem
   if not vm.lookupItem(itemId, sikChoice, item):
     return false
-  var ok = false
-  for opt in item.choiceOptions:
-    if opt == value:
-      ok = true
-      break
-  if not ok:
+  if value notin item.choiceOptions:
     return false
-  vm.beginOp()
-  let vmRef = vm
-  vm.db.saveSetting(itemId, %value).onCompleteVoid(
-    onSuccess = proc() =
-      vmRef.catalogResource.refresh()
-      vmRef.endOpOk(),
-    onError = proc(msg: string) =
-      vmRef.endOpFail(msg))
+  vm.write(itemId, %value)
   true
 
 proc resetDefaults*(vm: SettingsVM) =
-  ## Restore every item's value to the catalog default. Implemented as
-  ## a sequence of `setToggle` / `setNumber` / `setChoice` calls so the
-  ## standard async path drives every write. Tests advancing the fake
-  ## clock should advance enough simulated time to flush every op.
+  ## Restore every item's value to the catalog default: one write per
+  ## item, all in flight at once.
   for g in vm.catalog.groups:
     for it in g.items:
       case it.kind
@@ -213,11 +213,12 @@ proc resetDefaults*(vm: SettingsVM) =
         discard vm.setChoice(it.id, it.choiceDefault)
 
 proc refreshSnapshot*(vm: SettingsVM) =
-  ## Manually trigger a re-fetch of the settings snapshot.
-  vm.catalogResource.refresh()
+  ## Read the values again, quietly: the values shown stay shown until the
+  ## new ones arrive.
+  vm.values.refresh()
 
 # ----------------------------------------------------------------------------
-# Derived state (read-only views over the resource + activeGroup signal).
+# Derived state (read-only views over the values and the active group).
 # ----------------------------------------------------------------------------
 
 proc currentGroup*(vm: SettingsVM): SettingsGroup =
@@ -225,19 +226,18 @@ proc currentGroup*(vm: SettingsVM): SettingsGroup =
   vm.catalog.findGroup(id)
 
 proc toggleValue*(vm: SettingsVM; itemId: string): bool =
-  ## Read a toggle item's current value. Reads `vm.catalogResource.data` so
-  ## callers inside a `createRenderEffect` re-run when the snapshot
-  ## refreshes after a programmatic mutation.
-  let snap = vm.catalogResource.data.val
-  snap.toggles.getOrDefault(itemId)
+  ## A toggle item's current value. A tracked read of `values`, so a
+  ## `createRenderEffect` calling it re-runs when the values change.
+  vm.values.withVal(proc(v: SettingsValues): bool =
+    v.toggles.getOrDefault(itemId))
 
 proc numberValue*(vm: SettingsVM; itemId: string): int =
-  let snap = vm.catalogResource.data.val
-  snap.numbers.getOrDefault(itemId)
+  vm.values.withVal(proc(v: SettingsValues): int =
+    v.numbers.getOrDefault(itemId))
 
 proc choiceValue*(vm: SettingsVM; itemId: string): string =
-  let snap = vm.catalogResource.data.val
-  snap.choices.getOrDefault(itemId)
+  vm.values.withVal(proc(v: SettingsValues): string =
+    v.choices.getOrDefault(itemId))
 
 proc itemValue*(vm: SettingsVM; itemId: string): JsonNode =
   ## Kind-erased accessor — useful for tests / snapshot helpers.
@@ -248,20 +248,21 @@ proc itemValue*(vm: SettingsVM; itemId: string): JsonNode =
   of sikChoice: newJString(vm.choiceValue(itemId))
 
 proc loading*(vm: SettingsVM): bool =
-  vm.catalogResource.loading
+  ## True while the values are being read: the first read, or a read again
+  ## after a write or `refreshSnapshot`. Whether values are shown meanwhile
+  ## is `valuesState`.
+  vm.values.inFlight
 
-# Legacy compatibility shims: a few tests still expect the old
-# `vm.toggleValues.val[itemId]` shape. Provide read-only accessors
-# that return whole tables, keyed off the loaded snapshot.
+# Whole-table accessors, for callers that read every value of a kind.
 
 proc toggleValues*(vm: SettingsVM): Table[string, bool] =
-  vm.catalogResource.data.val.toggles
+  vm.values.val.toggles
 
 proc numberValues*(vm: SettingsVM): Table[string, int] =
-  vm.catalogResource.data.val.numbers
+  vm.values.val.numbers
 
 proc choiceValues*(vm: SettingsVM): Table[string, string] =
-  vm.catalogResource.data.val.choices
+  vm.values.val.choices
 
 # ----------------------------------------------------------------------------
 # Snapshot — used by tests to assert the VM reached an expected
@@ -275,28 +276,16 @@ type
     numbers*: seq[(string, int)]
     choices*: seq[(string, string)]
 
-proc sortedToggleEntries(t: Table[string, bool]): seq[(string, bool)] =
-  var keys: seq[string] = @[]
-  for k in t.keys: keys.add k
-  keys.sort(system.cmp)
-  for k in keys: result.add (k, t[k])
-
-proc sortedNumberEntries(t: Table[string, int]): seq[(string, int)] =
-  var keys: seq[string] = @[]
-  for k in t.keys: keys.add k
-  keys.sort(system.cmp)
-  for k in keys: result.add (k, t[k])
-
-proc sortedChoiceEntries(t: Table[string, string]): seq[(string, string)] =
+proc sortedEntries[V](t: Table[string, V]): seq[(string, V)] =
   var keys: seq[string] = @[]
   for k in t.keys: keys.add k
   keys.sort(system.cmp)
   for k in keys: result.add (k, t[k])
 
 proc snapshot*(vm: SettingsVM): SettingsVMSnapshot =
-  let snap = vm.catalogResource.data.val
+  let values = vm.values.val
   SettingsVMSnapshot(
     activeGroupId: vm.activeGroupId.val,
-    toggles: sortedToggleEntries(snap.toggles),
-    numbers: sortedNumberEntries(snap.numbers),
-    choices: sortedChoiceEntries(snap.choices))
+    toggles: sortedEntries(values.toggles),
+    numbers: sortedEntries(values.numbers),
+    choices: sortedEntries(values.choices))

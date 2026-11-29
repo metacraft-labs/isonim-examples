@@ -69,7 +69,6 @@ import nim_everywhere
 # Settings-app VM types + snapshot helper (shared across drivers).
 import settings_app/core/vm
 import settings_app/core/demo_catalog
-import services/fake_db
 import ./helpers/settings_parity_snapshot
 import ./helpers/async_drive
 
@@ -1115,8 +1114,8 @@ proc runScenarioAcrossDrivers(s: Scenario): seq[SettingsVMSnapshot] =
   result = @[]
   for d in drivers:
     let drv = newAsyncDriver(seed = 42)
-    drv.db.seedSettings(buildDemoSettingsCatalog())
-    let vm = newSettingsVM(drv.db)
+    drv.seedSettings(buildDemoSettingsCatalog())
+    let vm = newSettingsVM(drv.settingsServices, drv.settingsCatalog)
     d.mountAndDrive(vm, s, drv)
     result.add settingsVmSnapshot(vm)
     drv.shutdown()
@@ -1126,12 +1125,12 @@ proc assertParity(s: Scenario; snaps: seq[SettingsVMSnapshot]) =
   for i in 1 ..< snaps.len:
     if snaps[i] != snaps[0]:
       let drvA = newAsyncDriver(seed = 42)
-      drvA.db.seedSettings(buildDemoSettingsCatalog())
-      let vmA = newSettingsVM(drvA.db)
+      drvA.seedSettings(buildDemoSettingsCatalog())
+      let vmA = newSettingsVM(drvA.settingsServices, drvA.settingsCatalog)
       drivers[0].mountAndDrive(vmA, s, drvA)
       let drvB = newAsyncDriver(seed = 42)
-      drvB.db.seedSettings(buildDemoSettingsCatalog())
-      let vmB = newSettingsVM(drvB.db)
+      drvB.seedSettings(buildDemoSettingsCatalog())
+      let vmB = newSettingsVM(drvB.settingsServices, drvB.settingsCatalog)
       drivers[i].mountAndDrive(vmB, s, drvB)
       let jsonA = settingsVmSnapshotJson(vmA)
       let jsonB = settingsVmSnapshotJson(vmB)
@@ -1237,8 +1236,8 @@ suite "EX-M13: cross-renderer SettingsVM-parity across all available renderers":
     var jsons: seq[string] = @[]
     for d in drivers:
       let drv = newAsyncDriver(seed = 42)
-      drv.db.seedSettings(buildDemoSettingsCatalog())
-      let vm = newSettingsVM(drv.db)
+      drv.seedSettings(buildDemoSettingsCatalog())
+      let vm = newSettingsVM(drv.settingsServices, drv.settingsCatalog)
       d.mountAndDrive(vm, s, drv)
       jsons.add settingsVmSnapshotJson(vm).pretty
       drv.shutdown()

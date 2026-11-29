@@ -127,6 +127,9 @@ suite "task editor states":
     b.dispose()
 
   test "the editor catalog lists every state as a mounted story":
+    let ctx = newFakeAsyncContext()
+    ctx.install()
+    defer: ctx.uninstall()
     let ws = newDemoEditorWorkspace()
     var listed: seq[string]
     for g in ws.storyGroups:
@@ -144,6 +147,9 @@ suite "task editor states":
       check preview.metadata.sourceFile == TaskAppViewsSource
 
   test "the native launchers' dispatch shows a story's state":
+    let ctx = newFakeAsyncContext()
+    ctx.install()
+    defer: ctx.uninstall()
     let vm = newLauncherTaskVM()
     check vm.tasks.val.names == @["Buy groceries", "Walk the dog",
                                   "Ship EX-M14"]

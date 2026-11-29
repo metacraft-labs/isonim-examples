@@ -56,6 +56,7 @@ when defined(android):
       import isonim_android/capture as androidCapture
       import isonim_render_serve/adapters/android_adapter
       import isonim_render_serve/packet
+      import settings_app/android/view_root
 
       type
         JNIEnvPtr = androidCapture.JNIEnvPtr
@@ -117,6 +118,15 @@ when defined(android):
       const jniPrefix = "Java_com_metacraft_isonim_examples_SettingsAppBridge_"
 
       var appVm {.global.}: SettingsVM
+      var appView {.global.}: ViewRoot
+
+      proc ensureViewModel() =
+        ## The ViewModel is built once, outside any View's root, so it
+        ## outlives every rebuild of the screen.
+        if appVm.isNil:
+          appVm = newSettingsVM(buildDemoSettingsCatalog())
+        if appView.isNil:
+          appView = newViewRoot()
 
       template cmdLen(): JInt = JInt(cmdbuf.commandBuffer.len)
       template cmd(i: JInt): cmdbuf.UICommand = cmdbuf.commandBuffer[i]
@@ -129,21 +139,14 @@ when defined(android):
         cmdbuf.nextHandle = 1
         resetCallbacks()
         # The settings shell uses `createRenderEffect` for the active-
-        # group binding + the bottom-sheet pane's lazy materialisation
-        # (EX-M22). Those effects need an active reactive owner to be
-        # registered against; wrap the build in `createRoot` so the
-        # effect runs once immediately (populating the pane on initial
-        # mount) and stays subscribed for the lifetime of the VM.
-        createRoot proc(dispose: proc()) =
-          let catalog = buildDemoSettingsCatalog()
-          appVm = newSettingsVM(catalog)
-          discard settings_app.runSettingsApp(appVm)
-          # `dispose` is intentionally unused so the registered
-          # `createRenderEffect`s outlive this proc and continue to
-          # observe `vm.activeGroupId.val` mutations after the JNI
-          # build call returns. Mute the unused-symbol check.
-          {.warning[UnusedImport]: off.}
-          discard repr(dispose)
+        # group binding + the bottom-sheet pane's lazy materialisation.
+        # Those effects need an active reactive owner, which stays after
+        # this call returns: the View's root (`ViewRoot`), disposed when
+        # the screen is built again.
+        ensureViewModel()
+        let vm = appVm
+        appView.mount proc() =
+          discard settings_app.runSettingsApp(vm)
         cmdLen()
 
       proc rebuildSettingsAppUI(env: JNIEnvPtr; cls: JClass): JInt
@@ -153,23 +156,14 @@ when defined(android):
         cmdbuf.commandBuffer.setLen(0)
         cmdbuf.nextHandle = 1
         resetCallbacks()
-        # See note in `buildSettingsAppUI` — the reactive scope is
-        # needed for `createRenderEffect` to fire. The previous root is
-        # implicitly torn down by the lib's next `createRoot` (effects
-        # registered against a previous owner can't observe the new
-        # callback table, which is fine because the rebuild starts a
-        # fresh subscription against the VM's signals).
-        createRoot proc(dispose: proc()) =
-          if appVm.isNil:
-            let catalog = buildDemoSettingsCatalog()
-            appVm = newSettingsVM(catalog)
-          discard settings_app.runSettingsApp(appVm)
-          # `dispose` is intentionally unused so the registered
-          # `createRenderEffect`s outlive this proc and continue to
-          # observe `vm.activeGroupId.val` mutations after the JNI
-          # build call returns. Mute the unused-symbol check.
-          {.warning[UnusedImport]: off.}
-          discard repr(dispose)
+        # See note in `buildSettingsAppUI`. `mount` disposes of the
+        # previous build's root first, so its effects stop observing the
+        # ViewModel and writing into the reset command buffer; the
+        # ViewModel itself is kept.
+        ensureViewModel()
+        let vm = appVm
+        appView.mount proc() =
+          discard settings_app.runSettingsApp(vm)
         cmdLen()
 
       proc getCommandCount(env: JNIEnvPtr; cls: JClass): JInt

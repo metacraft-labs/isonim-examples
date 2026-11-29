@@ -37,7 +37,6 @@ when defined(macosx) or defined(linux):
     import task_app/core/vm as task_vm
     import task_app/main_android as task_android
     import settings_app/core/vm as settings_vm
-    import settings_app/core/demo_catalog
     import settings_app/main_android as settings_android
 
     import editor/backends/story_dispatch_demo
@@ -184,8 +183,7 @@ when defined(macosx) or defined(linux):
         var settingsAppVm: SettingsVM
         case cfg.demo
         of "settings":
-          let catalog = buildDemoSettingsCatalog()
-          settingsAppVm = newSettingsVM(catalog)
+          settingsAppVm = newLauncherSettingsVM()
           mockRoot = settings_android.buildSettingsApp(mockR, settingsAppVm)
         else:
           taskAppVm = newLauncherTaskVM()

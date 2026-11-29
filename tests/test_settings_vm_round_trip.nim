@@ -1,8 +1,8 @@
-## test_settings_vm_round_trip — EX-M8 / EX-M17 mandatory integration test.
+## test_settings_vm_round_trip — mandatory integration test.
 ##
-## Real-stack exercise of the canonical `SettingsVM` after the EX-M17
-## restructure: every action is async (it enqueues a `saveSetting`
-## through a `FakeDb` and refreshes the resource on completion). The
+## Real-stack exercise of the canonical `SettingsVM`: every action is
+## async (it calls `saveSetting` on the real settings service, behind the
+## network simulator, and reads the values again once it is answered). The
 ## test installs a `FakeAsyncContext`, drives the VM through the same
 ## scripted scenarios, and advances the simulated clock after each
 ## action so the assertions see the post-resolution state.
@@ -24,12 +24,12 @@ import ./helpers/async_drive
 template withSettings(body: untyped) =
   let drv {.inject.} = newAsyncDriver()
   defer: drv.shutdown()
-  drv.db.seedSettings(buildDemoSettingsCatalog())
-  let vm {.inject.} = newSettingsVM(drv.db)
+  drv.seedSettings(buildDemoSettingsCatalog())
+  let vm {.inject.} = newSettingsVM(drv.settingsServices, drv.settingsCatalog)
   drv.flush()  # initial load
   body
 
-suite "EX-M17: SettingsVM async round-trip via fake_db":
+suite "SettingsVM async round-trip over the settings services":
   test "fresh VM seeds activeGroupId from first catalog group":
     withSettings:
       check vm.activeGroupId.val == "appearance"
@@ -183,16 +183,16 @@ suite "EX-M17: SettingsVM async round-trip via fake_db":
     # against whichever is *currently* installed — we keep the test
     # simple by not nesting.
     let drvP = newAsyncDriver()
-    drvP.db.seedSettings(buildDemoSettingsCatalog())
-    let vmPristine = newSettingsVM(drvP.db)
+    drvP.seedSettings(buildDemoSettingsCatalog())
+    let vmPristine = newSettingsVM(drvP.settingsServices, drvP.settingsCatalog)
     drvP.flush()
     let pristine = vmPristine.snapshot
     drvP.shutdown()
 
     let drv = newAsyncDriver()
     defer: drv.shutdown()
-    drv.db.seedSettings(buildDemoSettingsCatalog())
-    let vm = newSettingsVM(drv.db)
+    drv.seedSettings(buildDemoSettingsCatalog())
+    let vm = newSettingsVM(drv.settingsServices, drv.settingsCatalog)
     drv.flush()
     discard vm.setToggle("appearance.dark_mode", true); drv.flush()
     discard vm.setNumber("appearance.font_size", 22); drv.flush()
@@ -231,14 +231,14 @@ suite "EX-M17: SettingsVM async round-trip via fake_db":
 
     let drvA = newAsyncDriver(seed = 42)
     defer: drvA.shutdown()
-    drvA.db.seedSettings(buildDemoSettingsCatalog())
-    let vmA = newSettingsVM(drvA.db); drvA.flush()
+    drvA.seedSettings(buildDemoSettingsCatalog())
+    let vmA = newSettingsVM(drvA.settingsServices, drvA.settingsCatalog); drvA.flush()
     drive(vmA, drvA)
     let snapA = vmA.snapshot
 
     let drvB = newAsyncDriver(seed = 42)
-    drvB.db.seedSettings(buildDemoSettingsCatalog())
-    let vmB = newSettingsVM(drvB.db); drvB.flush()
+    drvB.seedSettings(buildDemoSettingsCatalog())
+    let vmB = newSettingsVM(drvB.settingsServices, drvB.settingsCatalog); drvB.flush()
     drive(vmB, drvB)
     let snapB = vmB.snapshot
     drvB.shutdown()
@@ -247,8 +247,8 @@ suite "EX-M17: SettingsVM async round-trip via fake_db":
 
     # And differs from the pristine snapshot.
     let drvC = newAsyncDriver()
-    drvC.db.seedSettings(buildDemoSettingsCatalog())
-    let vmPristine = newSettingsVM(drvC.db); drvC.flush()
+    drvC.seedSettings(buildDemoSettingsCatalog())
+    let vmPristine = newSettingsVM(drvC.settingsServices, drvC.settingsCatalog); drvC.flush()
     check snapA != vmPristine.snapshot
     drvC.shutdown()
 

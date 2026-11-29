@@ -38,7 +38,6 @@ import isonim_render_serve/adapters/gpui_input_adapter
 import task_app/core/vm as task_vm
 import task_app/main_gpui as task_gpui
 import settings_app/core/vm as settings_vm
-import settings_app/core/demo_catalog
 import settings_app/main_gpui as settings_gpui
 
 import ./common
@@ -74,8 +73,7 @@ proc runGpuiDemo(cfgIn: LauncherConfig) =
     var settingsAppVm: SettingsVM
     let mountSettings = cfg.demo == "settings"
     if mountSettings:
-      let catalog = buildDemoSettingsCatalog()
-      settingsAppVm = newSettingsVM(catalog)
+      settingsAppVm = newLauncherSettingsVM()
     else:
       taskAppVm = newLauncherTaskVM()
 
