@@ -67,13 +67,12 @@ proc makeInputChangeHandler(vm: TaskAppVM): proc(newValue: string) =
   result = proc(newValue: string) =
     vm.setInputText(newValue)
 
-proc makeInputSubmitHandler(vm: TaskAppVM;
-                            s: TaskAppLeavesState): proc(value: string) =
+proc makeInputSubmitHandler(vm: TaskAppVM): proc(value: string) =
+  ## The widget's `onChange` has already put `value` in `inputText`. The
+  ## box empties when the ViewModel clears the draft, once the task is
+  ## saved (`taskInput` mirrors `inputText` into the widget).
   result = proc(value: string) =
-    vm.addTask(value)
-    # After addTask the VM has cleared inputText; mirror that into
-    # the widget.
-    s.inputWidget.setValue("")
+    vm.submitDraft()
 
 proc makeFilterChangeHandler(vm: TaskAppVM):
                             proc(oldId, newId: int; newValue: string) =
@@ -98,7 +97,7 @@ proc appShell*(r: TerminalRenderer; vm: TaskAppVM): TerminalNode =
 
 proc taskInput*(r: TerminalRenderer; vm: TaskAppVM): TerminalNode =
   ## Single-line text field that adds a task on Enter. The InputWidget
-  ## handle is needed for post-mount `setValue("")` after submit so we
+  ## handle is needed to show the draft after mount (`setValue`), so we
   ## build it outside the `ui()` block and embed it.
   ##
   ## M-EVP-14 round-3 polish: the inner width is sized so the box's
@@ -127,8 +126,15 @@ proc taskInput*(r: TerminalRenderer; vm: TaskAppVM): TerminalNode =
     width = 78,
     border = bsRound,
     onChange = makeInputChangeHandler(vm),
-    onSubmit = makeInputSubmitHandler(vm, s))
+    onSubmit = makeInputSubmitHandler(vm))
   s.inputWidget = inp
+  # The widget shows the draft: what the user typed (its `onChange` writes
+  # `inputText`, so this changes nothing then), and the cleared draft once
+  # a task is saved.
+  createRenderEffect proc() =
+    let draft = vm.inputText.val
+    if inp.value != draft:
+      inp.setValue(draft)
   r.setAttribute(inp.node, ComponentPathAttr, TaskInputPath)
   r.setAttribute(inp.node, ElementKindAttr, "input")
   ui(r):

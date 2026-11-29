@@ -126,7 +126,7 @@ when defined(macosx):
     result = proc() = vm.removeTask(id)
 
   proc makeAddTaskHandler(vm: TaskAppVM): proc() =
-    result = proc() = vm.addTask(vm.inputText.val)
+    result = proc() = vm.submitDraft()
 
   proc makeFilterClickHandler(vm: TaskAppVM; fm: FilterMode): proc() =
     result = proc() = vm.setFilter(fm)

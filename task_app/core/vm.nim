@@ -15,6 +15,7 @@
 ##   `failed`. Derived from `tasks`; no action writes it.
 ## - `filter`, `inputText` — local state, written by `setFilter` and
 ##   `setInputText` (and `inputText` cleared when an added task is saved).
+##   A View's submit calls `submitDraft`, and shows `inputText`.
 ## - `pendingOps` — how many writes are in flight; `lastError` — the
 ##   message of the last write that failed, `none` once a later write
 ##   succeeds. Both are written in one place, the shared `trackWrite`
@@ -33,9 +34,10 @@
 ## without subscribing.
 
 import std/options
+import std/strutils
 
 import isonim/viewmodel
-import isonim/core/[signals, computation]
+import isonim/core/[signals, computation, batch]
 import isonim/services/async_value
 import services/[tracked_writes, load_state]
 
@@ -119,19 +121,21 @@ proc write[T](vm: TaskAppVM; call: proc(): PlatformFuture[T];
 # ----------------------------------------------------------------------------
 
 proc addTask*(vm: TaskAppVM; name: string) =
-  ## Append a new task with the given name. Empty / whitespace-only
-  ## names are ignored. Once it is saved, `inputText` is cleared and the
-  ## list is read again. On failure, `lastError` is set and the list is
-  ## unchanged.
-  var trimmed = name
-  while trimmed.len > 0 and (trimmed[0] == ' ' or trimmed[0] == '\t'):
-    trimmed = trimmed[1 ..< trimmed.len]
-  while trimmed.len > 0 and (trimmed[^1] == ' ' or trimmed[^1] == '\t'):
-    trimmed = trimmed[0 ..< trimmed.len - 1]
+  ## Append a new task with the given name, without its surrounding
+  ## whitespace. Empty / whitespace-only names are ignored. Once it is
+  ## saved, `inputText` is cleared and the list is read again. On failure,
+  ## `lastError` is set, and the list and `inputText` are unchanged.
+  let trimmed = name.strip()
   if trimmed.len == 0: return
   let task = Task(id: 0, name: trimmed, completed: false)
   vm.write(proc(): PlatformFuture[Task] = vm.services.saveTask(task),
     proc(saved: Task) = vm.inputText.val = "")
+
+proc submitDraft*(vm: TaskAppVM) =
+  ## Add the draft (`inputText`) as a task: what a View's submit does.
+  ## The draft stays in `inputText` until the task is saved, so a failed
+  ## save keeps what the user typed. A whitespace-only draft sends nothing.
+  vm.addTask(untrack(proc(): string = vm.inputText.val))
 
 proc toggleTask*(vm: TaskAppVM; id: int) =
   ## Flip the `completed` flag on the task with the given id, as shown in

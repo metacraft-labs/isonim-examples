@@ -101,6 +101,31 @@ suite "TaskAppVM over injected services":
     check vm.pendingOps.val == 3
     vm.dispose()
 
+  test "submitDraft adds the trimmed draft and clears it only once saved":
+    let m = ScriptedTasks()
+    let vm = newTaskAppVM(m.services)
+    m.loads[0].resolve(one); turn()
+    # A whitespace-only draft sends nothing and stays as typed.
+    vm.setInputText(" \t  ")
+    vm.submitDraft()
+    check m.calls == @["load"]
+    check vm.inputText.val == " \t  "
+    # A failed save keeps the draft, so the user can submit it again.
+    vm.setInputText("  two ")
+    vm.submitDraft()
+    check m.calls[^1] == "save two 0 false"
+    check vm.inputText.val == "  two "
+    m.saves[0].reject("disk full"); turn()
+    check vm.lastError.val == some("disk full")
+    check vm.inputText.val == "  two "
+    vm.submitDraft()
+    check m.calls[^1] == "save two 0 false"
+    check vm.inputText.val == "  two "
+    m.saves[1].resolve(Task(id: 2, name: "two")); turn()
+    check vm.inputText.val == ""
+    check vm.lastError.val == none(string)
+    vm.dispose()
+
   test "a read replaced by a newer one never shows its late answer":
     let m = ScriptedTasks()
     let vm = newTaskAppVM(m.services)

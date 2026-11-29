@@ -64,10 +64,12 @@ const
 
 proc makeAddTaskHandler(r: LeafRenderer; vm: TaskAppVM;
                         inp: LeafNode): proc() =
+  ## The input shows `inputText` (`taskInput`), so it empties when the
+  ## ViewModel clears the draft, once the task is saved; a failed save
+  ## keeps it.
   result = proc() =
-    let text = r.typedText(inp)
-    vm.addTask(text)
-    r.showText(inp, "")
+    vm.setInputText(r.typedText(inp))
+    vm.submitDraft()
 
 proc makeFilterClickHandler(vm: TaskAppVM; fm: FilterMode): proc() =
   result = proc() =
