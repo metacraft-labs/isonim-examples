@@ -19,12 +19,14 @@ import std/os
 import isonim/editor/types
 import isonim/editor/workspace as editor_workspace
 import isonim/editor/streaming_preview
-from isonim/editor/viewmodels import PreviewMountHook
+from isonim/editor/viewmodels import PreviewMountHook, PreviewMountHost
 
 import ./stories
 import ./conversation_mount
+import ./task_mount
 
-export editor_workspace, streaming_preview, stories, conversation_mount
+export editor_workspace, streaming_preview, stories, conversation_mount,
+  task_mount
 
 const
   DemoEditorTitle* = "IsoNim Examples Editor"
@@ -135,9 +137,20 @@ proc defaultDemoBuildDir*(): string =
 # Editor workspace constructor
 # ---------------------------------------------------------------------------
 
+when defined(js):
+  proc examplesPreviewMount*(story: StoryRef; host: PreviewMountHost) =
+    ## The examples' preview mount: each app's mount hook mounts the stories
+    ## of its own groups and leaves every other story alone, so the
+    ## conversation app's hook runs first and the task app's next.
+    if isConversationStory(story): demoPreviewMount(story, host)
+    elif isTaskStory(story): taskPreviewMount(story, host)
+else:
+  let examplesPreviewMount*: PreviewMountHook = nil
+    ## Mounting needs a browser; native builds keep the document preview.
+
 proc newDemoEditorWorkspace*(initialPlatform: Platform = pbWeb;
                               previewHook: ProjectPreviewHook = demoPreviewHook;
-                              previewMount: PreviewMountHook = demoPreviewMount):
+                              previewMount: PreviewMountHook = examplesPreviewMount):
                               EditorWorkspace =
   ## Build the `EditorWorkspace` the demo editor mounts. Read-only
   ## permissions for EX-M14 — the milestone's edit mode stays

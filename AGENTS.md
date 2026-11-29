@@ -281,12 +281,16 @@ task_app/editor_states.nim  # each task story: stand-in params + profile
   count is kept by one helper in `vm.nim`, from each write's outcome; it is
   not an action from `isonim/services/actions`, because an action runs its
   calls one at a time per lane and tells only whether it is busy.
-- Each task story (the pages, and the TaskInput / FilterBar / TaskList /
-  SummaryBar component stories) is an editor state. The native launchers
-  keep one ViewModel and show a story by putting it over that state's
-  stand-in (its tasks, failing operations and network profile), opening its
-  filter and draft and reading the list again
-  (`editor/backends/story_dispatch_demo.nim`).
+- Each task story in the editor (the pages, and the TaskInput / FilterBar /
+  TaskList / SummaryBar component stories) is an editor state:
+  `editor/task_mount.nim` mounts the live View, or the story's one
+  component, over the state's ViewModel into the web preview, using the
+  same web leaves as the headless tests (`task_app/web/leaves_body.nim`)
+  over the browser DOM; `just test-browser-task` drives those stories in a
+  headless browser. The native launchers keep one ViewModel and show a
+  story by putting it over that state's stand-in (its tasks, failing
+  operations and network profile), opening its filter and draft and reading
+  the list again (`editor/backends/story_dispatch_demo.nim`).
 - Tests: `tests/test_task_app_vm_with_mocks.nim` (a recording mock whose
   answers the test settles in any order), `tests/test_task_app_async_vm.nim`
   and `tests/test_vm_round_trip.nim` (the real service behind the network

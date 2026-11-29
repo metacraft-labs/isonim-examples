@@ -29,6 +29,7 @@ import isonim/editor/types
 import isonim/editor/views/icons as editor_icons
 
 import conversation_app/editor_states
+import task_app/editor_states as task_states
 
 const
   TaskAppSource* = "task_app/core/vm.nim"
@@ -111,6 +112,31 @@ func appOf*(group: string): string =
 # Catalog
 # ---------------------------------------------------------------------------
 
+func taskVectorSymbols(group, name: string): seq[string] =
+  ## The vector symbols a task story's screen draws.
+  if group == TaskPagesGroup:
+    case name
+    of "Inbox", "Today": @["Task Check Icon", "Task Filter Icon"]
+    of "Completed": @["Task Check Icon"]
+    else: @[]
+  elif group == TaskListGroup:
+    case name
+    of "Empty": @["Task Check Icon"]
+    of "Two Active", "Mixed Completion": @["Task Check Icon", "Task Sort Icon"]
+    else: @[]
+  else: @[]
+
+proc taskStoryItems(group: string; kind: StoryKind): seq[StoryItem] =
+  ## The task app's stories of `group`, one per editor state
+  ## (`task_app/editor_states.nim`). They are mounted live: each is the
+  ## ViewModel over the stand-in with the state's parameters and network
+  ## profile (see `editor/task_mount.nim`).
+  for state in taskEditorStates():
+    if state.group == group:
+      result.add StoryItem(name: state.name, description: state.description,
+        kind: kind, group: group,
+        usesVectorSymbols: taskVectorSymbols(group, state.name))
+
 proc buildDemoStoryGroups*(): seq[StoryGroup] =
   ## Return the editor's storyboard for the isonim-examples demo apps.
   ##
@@ -154,22 +180,10 @@ proc buildDemoStoryGroups*(): seq[StoryGroup] =
 
   # ---- 2. Pages ----------------------------------------------------------
   groups.add StoryGroup(
-    name: "Task App / Pages", kind: skPage, expanded: true,
-    description: "Full task-app screens rendered against the shared VM.",
-    items: @[
-      StoryItem(name: "Inbox",
-                description: "All tasks (filter=All) with two active rows",
-                kind: skPage, group: "Task App / Pages",
-                usesVectorSymbols: @["Task Check Icon", "Task Filter Icon"]),
-      StoryItem(name: "Today",
-                description: "Active filter with a single in-progress task",
-                kind: skPage, group: "Task App / Pages",
-                usesVectorSymbols: @["Task Check Icon", "Task Filter Icon"]),
-      StoryItem(name: "Completed",
-                description: "Completed filter with cleared affordance",
-                kind: skPage, group: "Task App / Pages",
-                usesVectorSymbols: @["Task Check Icon"]),
-    ])
+    name: TaskPagesGroup, kind: skPage, expanded: true,
+    description: "The task app over its stand-in services, under " &
+      "different data, failures and network conditions.",
+    items: taskStoryItems(TaskPagesGroup, skPage))
 
   groups.add StoryGroup(
     name: "Settings App / Pages", kind: skPage, expanded: true,
@@ -202,61 +216,24 @@ proc buildDemoStoryGroups*(): seq[StoryGroup] =
 
   # ---- 3. Components -----------------------------------------------------
   groups.add StoryGroup(
-    name: "Task App / TaskInput", kind: skComponent, expanded: false,
+    name: TaskInputGroup, kind: skComponent, expanded: false,
     description: "Single-line task input with Enter-to-submit.",
-    items: @[
-      StoryItem(name: "Empty",
-                description: "Placeholder visible, no draft text",
-                kind: skComponent, group: "Task App / TaskInput"),
-      StoryItem(name: "With Draft",
-                description: "Draft text 'buy milk' awaiting submit",
-                kind: skComponent, group: "Task App / TaskInput"),
-    ])
+    items: taskStoryItems(TaskInputGroup, skComponent))
 
   groups.add StoryGroup(
-    name: "Task App / FilterBar", kind: skComponent, expanded: false,
+    name: TaskFilterBarGroup, kind: skComponent, expanded: false,
     description: "All / Active / Completed segmented control.",
-    items: @[
-      StoryItem(name: "All Selected",
-                description: "Default selection — every task visible",
-                kind: skComponent, group: "Task App / FilterBar"),
-      StoryItem(name: "Active Selected",
-                description: "Only uncompleted tasks visible",
-                kind: skComponent, group: "Task App / FilterBar"),
-      StoryItem(name: "Completed Selected",
-                description: "Only completed tasks visible",
-                kind: skComponent, group: "Task App / FilterBar"),
-    ])
+    items: taskStoryItems(TaskFilterBarGroup, skComponent))
 
   groups.add StoryGroup(
-    name: "Task App / TaskList", kind: skComponent, expanded: false,
+    name: TaskListGroup, kind: skComponent, expanded: false,
     description: "Reactive task list with per-row toggle and remove.",
-    items: @[
-      StoryItem(name: "Empty",
-                description: "No tasks; empty-state copy",
-                kind: skComponent, group: "Task App / TaskList",
-                usesVectorSymbols: @["Task Check Icon"]),
-      StoryItem(name: "Two Active",
-                description: "Two unchecked tasks in insertion order",
-                kind: skComponent, group: "Task App / TaskList",
-                usesVectorSymbols: @["Task Check Icon", "Task Sort Icon"]),
-      StoryItem(name: "Mixed Completion",
-                description: "One active, one completed",
-                kind: skComponent, group: "Task App / TaskList",
-                usesVectorSymbols: @["Task Check Icon", "Task Sort Icon"]),
-    ])
+    items: taskStoryItems(TaskListGroup, skComponent))
 
   groups.add StoryGroup(
-    name: "Task App / SummaryBar", kind: skComponent, expanded: false,
+    name: TaskSummaryBarGroup, kind: skComponent, expanded: false,
     description: "Active count + clear-completed affordance.",
-    items: @[
-      StoryItem(name: "Active Only",
-                description: "1 item left; no clear-completed visible",
-                kind: skComponent, group: "Task App / SummaryBar"),
-      StoryItem(name: "With Completed",
-                description: "1 item left; clear button enabled",
-                kind: skComponent, group: "Task App / SummaryBar"),
-    ])
+    items: taskStoryItems(TaskSummaryBarGroup, skComponent))
 
   groups.add StoryGroup(
     name: "Settings App / Group", kind: skComponent, expanded: false,
@@ -997,48 +974,6 @@ func renderSettingsNotificationsHtml(): string =
 </section>
 """
 
-func renderTaskInboxHtml(): string =
-  ## The three seeded tasks here are the brief-mandated showcase set —
-  ## "Buy groceries / Walk the dog / Ship EX-M14" — byte-identical with
-  ## the `TaskAppVM` seed used by every other backend launcher (see
-  ## `editor/backends/{cocoa,freya,tui,gpui,web,android}.nim`). The
-  ## Web cell is the only backend whose iframe content originates from
-  ## this static HTML; keeping the seed in lock-step here is what makes
-  ## the cross-backend information-equivalence check pass.
-  """
-<div class="task-input">
-  <span class="task-input-glyph">+</span>
-  <span class="task-input-text">New task… (press Enter to add)</span>
-  <button type="button" class="task-input-cta task-input-submit">Add Task</button>
-</div>
-<div class="filter-bar">
-  <span class="pill active">All</span>
-  <span class="pill">Active</span>
-  <span class="pill">Completed</span>
-</div>
-<div class="task-list">
-  <div class="task">
-    <div class="checkbox"></div>
-    <div class="name">Buy groceries</div>
-    <span class="remove">×</span>
-  </div>
-  <div class="task">
-    <div class="checkbox"></div>
-    <div class="name">Walk the dog</div>
-    <span class="remove">×</span>
-  </div>
-  <div class="task">
-    <div class="checkbox"></div>
-    <div class="name">Ship EX-M14</div>
-    <span class="remove">×</span>
-  </div>
-</div>
-<div class="summary">
-  <span>3 active &middot; 0 completed</span>
-  <span class="clear">Clear completed</span>
-</div>
-"""
-
 func renderTokensHtml(title: string): string =
   let titleHtml = title
   """
@@ -1115,80 +1050,6 @@ func renderFlowHtml(steps: openArray[(string, string)]): string =
     result.add steps[i][1]
     result.add "</div></div></div>"
   result.add "</section>"
-
-func renderTaskComponentHtml(name: string): string =
-  case name
-  of "Empty":
-    """
-<div class="task-input">
-  <span class="task-input-glyph">+</span>
-  <span class="task-input-text">Add a task and press Enter to save</span>
-</div>
-"""
-  of "With Draft":
-    """
-<div class="task-input">
-  <span class="task-input-glyph">+</span>
-  <span style="color:#ECEDF3;font-size:13px">buy milk</span>
-</div>
-"""
-  of "All Selected":
-    """
-<div class="filter-bar">
-  <span class="pill active">All</span>
-  <span class="pill">Active</span>
-  <span class="pill">Completed</span>
-</div>
-"""
-  of "Active Selected":
-    """
-<div class="filter-bar">
-  <span class="pill">All</span>
-  <span class="pill active">Active</span>
-  <span class="pill">Completed</span>
-</div>
-"""
-  of "Completed Selected":
-    """
-<div class="filter-bar">
-  <span class="pill">All</span>
-  <span class="pill">Active</span>
-  <span class="pill active">Completed</span>
-</div>
-"""
-  of "Two Active":
-    """
-<div class="task-list">
-  <div class="task"><div class="checkbox"></div><div class="name">Pick up groceries</div></div>
-  <div class="task"><div class="checkbox"></div><div class="name">Reply to design feedback</div></div>
-</div>
-"""
-  of "Mixed Completion":
-    """
-<div class="task-list">
-  <div class="task"><div class="checkbox"></div><div class="name">Pick up groceries</div></div>
-  <div class="task done"><div class="checkbox"></div><div class="name">Reply to design feedback</div></div>
-</div>
-"""
-  of "Active Only":
-    """
-<div class="summary">
-  <span>1 item left</span>
-</div>
-"""
-  of "With Completed":
-    """
-<div class="summary">
-  <span>1 item left</span>
-  <span class="clear">Clear completed</span>
-</div>
-"""
-  else:
-    """
-<div class="task-list">
-  <div class="task"><div class="checkbox"></div><div class="name">Sample task row</div></div>
-</div>
-"""
 
 func renderSettingsComponentHtml(group, name: string): string =
   if group == "Settings App / Group":
@@ -1471,10 +1332,9 @@ proc renderPreviewContentHtml(item: StoryItem): string =
   case item.kind
   of skPage:
     case item.group
-    of "Task App / Pages":
-      case item.name
-      of "Inbox", "Today", "Completed": renderTaskInboxHtml()
-      else: renderTaskInboxHtml()
+    of TaskPagesGroup:
+      # Mounted live (`editor/task_mount.nim`); see `demoPreviewHook`.
+      ""
     of "Settings App / Pages":
       case item.name
       of "Preferences":
@@ -1483,10 +1343,11 @@ proc renderPreviewContentHtml(item: StoryItem): string =
       of "Appearance Group": renderSettingsAppearanceHtml()
       of "Editor Group": renderSettingsEditorHtml()
       else: renderSettingsAppearanceHtml()
-    else: renderTaskInboxHtml()
+    else: ""
   of skComponent:
     if item.group.startsWith("Task App"):
-      renderTaskComponentHtml(item.name)
+      # Mounted live (`editor/task_mount.nim`); see `demoPreviewHook`.
+      ""
     elif item.group == "Editor Chrome / Icons":
       renderChromeIconsShowcaseHtml()
     else:
@@ -2024,8 +1885,15 @@ func previewDocumentHtmlFor(item: StoryItem; title, body: string;
     result.add "\">"
     result.add overlay
     result.add "</style>"
+  let mounted = item.group in TaskStoryGroups
+  if mounted:
+    # The mount hook puts the live component before `main` in the body;
+    # show the story's header above it.
+    result.add "<style>body{display:flex;flex-direction:column}" &
+      "body>main.app{order:-1}</style>"
   result.add "</head><body data-backend=\""
   result.add $platform
+  if mounted: result.add "\" data-mounted-story=\"true"
   result.add "\"><main class=\"app\" data-story=\""
   result.add item.group
   result.add "/"
@@ -2044,8 +1912,8 @@ func previewDocumentHtmlFor(item: StoryItem; title, body: string;
   result.add renderPreviewContentHtml(item)
   result.add "</main></body></html>"
 
-func conversationDocumentHtml(item: StoryItem; title: string;
-                              platform: Platform): string =
+func mountedDocumentHtml(item: StoryItem; title: string;
+                         platform: Platform): string =
   ## An empty page for a mounted story: the editor's mount hook renders the
   ## live screen into its body.
   "<!doctype html><html><head><meta charset=\"utf-8\"/><title>" & title &
@@ -2076,8 +1944,8 @@ proc demoPreviewHook*(story: StoryRef; platform: Platform): ProjectPreview =
     fixtureName: item.group & "." & item.name,
     renderKind: item.kind.renderKind)
   let html =
-    if item.group == ConversationStoryGroup:
-      conversationDocumentHtml(item, title, platform)
+    if item.group == ConversationStoryGroup or item.group == TaskPagesGroup:
+      mountedDocumentHtml(item, title, platform)
     else:
       previewDocumentHtmlFor(item, title, body, platform)
   ProjectPreview(

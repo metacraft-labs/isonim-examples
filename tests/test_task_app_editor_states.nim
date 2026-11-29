@@ -1,7 +1,8 @@
 ## The task app's editor states: each is the stand-in with parameters and a
 ## network profile, opens on its filter and draft, reaches its expected
-## list state, keeps every control working, and is reachable in the native
-## launchers' story dispatch.
+## list state, keeps every control working, and is reachable in the
+## examples editor as a mounted story and in the native launchers' story
+## dispatch.
 ##
 ## No mocks: the ViewModel runs over the stand-in (the real task service
 ## over a fixture store) behind the network simulator, on fake time.
@@ -11,8 +12,11 @@ import std/[strutils, unittest]
 import nim_everywhere
 import nim_everywhere/async_compat
 
+import isonim/editor/types
 import task_app/editor_states
 import task_app/core/story_ids as task_ids
+import editor/stories
+import editor/workspace as demo_workspace
 import editor/backends/story_dispatch_demo
 import ./helpers/conversation_drive
 
@@ -121,6 +125,23 @@ suite "task editor states":
     check b.totalCount == InboxTasks.len
     a.dispose()
     b.dispose()
+
+  test "the editor catalog lists every state as a mounted story":
+    let ws = newDemoEditorWorkspace()
+    var listed: seq[string]
+    for g in ws.storyGroups:
+      if g.name in TaskStoryGroups:
+        for item in g.items: listed.add g.name & " / " & item.name
+    check listed.len == taskEditorStates().len
+    for state in taskEditorStates():
+      checkpoint state.name
+      check state.group & " / " & state.name in listed
+      let kind = if state.group == TaskPagesGroup: skPage else: skComponent
+      let preview = ws.previewHook(StoryRef(group: state.group,
+        name: state.name, kind: kind), pbWeb)
+      check preview.status == ppsRendered
+      check "data-mounted-story=\"true\"" in preview.documentHtml
+      check preview.metadata.sourceFile == TaskAppViewsSource
 
   test "the native launchers' dispatch shows a story's state":
     let vm = newLauncherTaskVM()
