@@ -286,7 +286,15 @@ task_app/editor_states.nim  # each task story: stand-in params + profile
 - Readiness marks (`vm.readiness`, prefix `task:`): element `tasks`, marked
   `tasks:first` and `tasks` together when the list's one answer arrives.
   A load starts at construction and on `reload` (Retry); the quiet
-  re-reads after writes are not loads.
+  re-reads after writes are not loads. `task_app/measure_readiness.nim`
+  prints them per editor state and profile as JSON, in the shape of the
+  conversation app's command (`--profiles`, `--states`; a state by name
+  or by "group / name"):
+
+  ```sh
+  nim c -r -d:release task_app/measure_readiness.nim \
+    --profiles:instant,4g,slow-3g "--states:Inbox,Large (4G)"
+  ```
 - Each task story in the editor (the pages, and the TaskInput / FilterBar /
   TaskList / SummaryBar component stories) is an editor state:
   `editor/task_mount.nim` mounts the live View, or the story's one
@@ -304,7 +312,8 @@ task_app/editor_states.nim  # each task story: stand-in params + profile
   answers the test settles in any order), `tests/test_task_app_async_vm.nim`
   and `tests/test_vm_round_trip.nim` (the real service behind the network
   simulator), `tests/test_task_app_editor_states.nim` (every state),
-  `tests/test_task_android_view_root.nim`.
+  `tests/test_task_android_view_root.nim`,
+  `tests/test_task_measure_readiness.nim`.
 
 ## The settings app over the same practice
 
@@ -340,6 +349,8 @@ settings_app/editor_states.nim  # each settings story: stand-in params + profile
   marked `values:first` and `values` together when the values answer; the
   catalog's defaults shown before are a placeholder and mark nothing. A
   load starts at construction and on `reload` (Retry).
+  `settings_app/measure_readiness.nim` prints them per editor state and
+  profile as JSON, with the same options as the task app's.
 - Each settings story (the pages, and the Group / ToggleItem / ChoiceItem /
   NumberItem component stories) is an editor state: the stand-in with the
   values that differ from the defaults, its failing operations and a
@@ -358,7 +369,8 @@ settings_app/editor_states.nim  # each settings story: stand-in params + profile
   `tests/test_settings_app_async_vm.nim` and
   `tests/test_settings_vm_round_trip.nim` (the real service behind the
   network simulator), `tests/test_settings_editor_states.nim` (every
-  state), `tests/test_settings_android_view_root.nim`. The services
+  state), `tests/test_settings_android_view_root.nim`,
+  `tests/test_settings_measure_readiness.nim`. The services
   themselves, behind the network simulator and with scripted failures,
   are covered by `tests/test_demo_services.nim`.
 
