@@ -1,12 +1,21 @@
 ## settings_app/main_ios_entry.nim — Layer-4 C-ABI library entry for the
 ## settings-app iOS target.
 ##
-## Mirrors `settings_app/main_android_entry.nim`: the entry library is
-## a *separate* compile-unit so the task_app's `libtask_app_ios.a`
-## stays byte-untouched. Both libraries can be linked into the same
-## Swift host; their C-ABI symbols are namespaced
-## (`isonim_task_start` vs `isonim_settings_start`) so they never
-## collide.
+## Mirrors `settings_app/main_android_entry.nim` and the task app's iOS
+## entry (`task_app/main_ios.nim`): the Swift host hands a `UIView` pointer
+## plus the on-device safe-area metrics, and the Nim side builds the
+## `SettingsVM` over the real settings service over a store holding the
+## demo catalog's defaults, mounts the settings sheet against the
+## `UIKitRenderer` and attaches the resulting `UIView` subtree to the host
+## view. The C-ABI symbols are namespaced (`isonim_task_start` vs
+## `isonim_settings_start`) so both entries can live in one Swift host.
+##
+## Everything one launch creates is owned by one `SettingsAppMount`: the
+## ViewModel, the View's reactive root (`services/view_root`), the Yoga
+## layout engine and the main run-loop pump (`isonim_cocoa/run_loop_pump`)
+## that delivers service answers, as the task app's mount does.
+## `unmountSettingsApp` stops the pump, disposes the View's root and the
+## ViewModel and detaches the views.
 ##
 ## The whole module body is gated `when defined(macosx)` because
 ## `isonim_cocoa/uikit_renderer` requires the iOS / macOS SDKs. On
@@ -19,8 +28,10 @@ when defined(macosx):
   import isonim_cocoa/objc_runtime
   import isonim_cocoa/uikit_renderer
   import isonim_cocoa/uikit/views
+  import isonim_cocoa/run_loop_pump
   import isonim/layout/layout_engine
   import isonim/core/[owner, signals, computation]
+  import nim_everywhere/async_compat
 
   import settings_app/core/vm
   import settings_app/core/demo_catalog
@@ -29,116 +40,140 @@ when defined(macosx):
 
   export uikit_renderer, vm, demo_catalog, settings_app
 
-  var iosSettingsRootView {.global.}: Id
-  var iosSettingsRenderedRoot {.global.}: Id
-  var iosSettingsScreenWidth {.global.}: float = 390.0
-  var iosSettingsScreenHeight {.global.}: float = 844.0
-  var iosSettingsSafeAreaTop {.global.}: float = 59.0
-  var iosSettingsSafeAreaBottom {.global.}: float = 34.0
+  type
+    SettingsAppMount* = ref object
+      ## One mounted settings sheet: what `mountSettingsApp` created, owned
+      ## until `unmountSettingsApp`.
+      vm*: SettingsVM
+        ## The sheet's ViewModel, disposed by `unmountSettingsApp`.
+      root*: UIKitElement
+        ## The sheet's view, a subview of the host view while mounted.
+      engine: LayoutEngine
+      view: ViewRoot
+        ## The View's reactive root. The ViewModel is built outside it, as
+        ## `services/view_root` prescribes; `unmountSettingsApp` disposes
+        ## both.
+      pump: RunLoopPump
+        ## Delivers service answers from the main run loop; nil without
+        ## `pumpOnMainRunLoop`.
+      width, height, safeTop, safeBottom: float
 
-  # As in `task_app/main_ios.nim`: hoist the long-lived state out of
-  # the per-call closure into module-level globals. The Stream app
-  # keeps the rendered tree alive for the entire session and any user
-  # interaction re-enters the VM long after `isonim_settings_start`
-  # has returned, so the engine + VM + layout closure must outlive
-  # the C-ABI call.
-  var iosSettingsEngine {.global.}: LayoutEngine
-  var iosSettingsVm {.global.}: SettingsVM
-  var iosSettingsApplyLayout {.global.}: proc() {.closure.}
-  var iosSettingsView {.global.}: ViewRoot
-    ## The reactive root of what `isonim_settings_start` built (the View's
-    ## effects and the layout effect), kept until `isonim_settings_stop`.
+  proc newDemoSettingsVM*(): SettingsVM =
+    ## The ViewModel the on-device demo opens with: over the real settings
+    ## service over a store holding the demo catalog's defaults. Its first
+    ## read answers with a settled future, delivered on the next turn of
+    ## the event loop: one drain shows it before the tree is built, so the
+    ## first frame shows the stored values. Later answers are delivered by
+    ## the mount's run-loop pump.
+    let catalog = buildDemoSettingsCatalog()
+    result = newSettingsVM(newSettingsStore(catalog), catalog)
+    drainPlatformCallbacks()
+
+  proc isMounted*(m: SettingsAppMount): bool =
+    ## True from `mountSettingsApp` until `unmountSettingsApp`.
+    m != nil and m.view != nil and m.view.mounted
+
+  proc layoutSettingsApp*(m: SettingsAppMount) =
+    ## Lay the sheet out with Yoga in the safe area and push every frame to
+    ## its view. Runs on every turn of the pump, as the task app's layout
+    ## does: an expanded group or a changed value can change the geometry,
+    ## and a pass over the sheet's nodes is cheaper than tracking which
+    ## ViewModel state each frame depends on.
+    if not m.isMounted: return
+    let safeHeight = m.height - m.safeTop - m.safeBottom
+    let setFrameSel = sel("setFrame:")
+    let rootHandle = cast[int64](cast[pointer](m.root))
+    m.engine.calculateLayout(m.width, safeHeight)
+    for (handle, layout) in m.engine.allLayouts():
+      if layout.width > 0 and layout.height > 0 and handle != rootHandle:
+        msgSendVoidCGRect(Id(cast[pointer](handle)), setFrameSel, CGRect(
+          origin: CGPoint(x: CGFloat(layout.x), y: CGFloat(layout.y)),
+          size: CGSize(width: CGFloat(layout.width),
+                       height: CGFloat(layout.height))))
+    # The root fills the safe area of the host view.
+    msgSendVoidCGRect(Id(m.root), setFrameSel, CGRect(
+      origin: CGPoint(x: 0, y: CGFloat(m.safeTop)),
+      size: CGSize(width: CGFloat(m.width), height: CGFloat(safeHeight))))
+
+  proc pumpSettingsApp*(m: SettingsAppMount) =
+    ## One turn of the app's event loop: deliver the service answers that
+    ## have arrived, then lay out: what the mount's run-loop pump does on
+    ## each turn, for a caller without a running main loop.
+    if not m.isMounted: return
+    drainPlatformCallbacks()
+    layoutSettingsApp(m)
+
+  proc mountSettingsApp*(host: Id; width, height, safeTop, safeBottom: float;
+                         pumpOnMainRunLoop = true;
+                         vm: SettingsVM = nil): SettingsAppMount =
+    ## Mount the settings sheet into `host`, a `UIView` of `width` x
+    ## `height` points whose safe area leaves `safeTop` and `safeBottom`
+    ## points. The ViewModel is `vm`, or by default `newDemoSettingsVM()`;
+    ## the mount owns it either way. With `pumpOnMainRunLoop` the mount
+    ## starts a `RunLoopPump` that keeps delivering answers from the main
+    ## run loop; a caller without a running main loop passes false and
+    ## calls `pumpSettingsApp` itself.
+    let m = SettingsAppMount(width: width, height: height,
+                             safeTop: safeTop, safeBottom: safeBottom,
+                             engine: newLayoutEngine(), view: newViewRoot(),
+                             vm: (if vm != nil: vm else: newDemoSettingsVM()))
+    m.view.mount proc() =
+      m.root = settings_app.runSettingsApp(m.vm, m.engine)
+      # A group opening or closing rebuilds part of the tree in the
+      # shell's own effect; lay out again in the same reactive turn so
+      # the new rows have frames before the next pump.
+      createRenderEffect proc() =
+        discard m.vm.activeGroupId.val
+        layoutSettingsApp(m)
+    uiAddSubview(host, Id(m.root))
+    layoutSettingsApp(m)
+    if pumpOnMainRunLoop:
+      m.pump = newRunLoopPump(proc() = layoutSettingsApp(m))
+      m.pump.start()
+    # The Stream app captures with `drawHierarchy(in:afterScreenUpdates:
+    # false)`, which skips the layout pass that would materialise the
+    # just-attached subtree; force it so the first frame shows the sheet.
+    uiSetNeedsLayout(host)
+    uiLayoutIfNeeded(host)
+    m
+
+  proc unmountSettingsApp*(m: SettingsAppMount) =
+    ## End the mount: stop the run-loop pump, dispose the View's root and
+    ## the ViewModel (no later answer writes to it) and detach the views
+    ## from the host. Calling it again does nothing.
+    if not m.isMounted: return
+    if m.pump != nil:
+      m.pump.stop()
+      m.pump = nil   # drops the pump's closure, which holds the mount
+    m.view.dispose()
+    m.vm.dispose()
+    uiRemoveFromSuperview(Id(m.root))
+    uiResetCallbacks()
+
+  # ----------------------------------------------------------------------------
+  # C-ABI entry points
+  # ----------------------------------------------------------------------------
+
+  var iosSettingsMount {.global.}: SettingsAppMount
+    ## The mount the C ABI started, kept between `isonim_settings_start`
+    ## and `isonim_settings_stop` (the Swift host holds no Nim reference).
 
   proc isonim_settings_stop() {.exportc, cdecl, dynlib.} =
-    ## Tear down what `isonim_settings_start` built: the View's effects
-    ## stop, the ViewModel is disposed (no answer writes to it afterwards)
-    ## and the rendered view leaves the host view. Does nothing when
-    ## nothing is built, so the host may call it on every teardown.
-    if not iosSettingsView.isNil: iosSettingsView.dispose()
-    if not iosSettingsVm.isNil:
-      iosSettingsVm.dispose()
-      iosSettingsVm = nil
-    if pointer(iosSettingsRenderedRoot) != nil:
-      uiRemoveFromSuperview(iosSettingsRenderedRoot)
-      iosSettingsRenderedRoot = Id(nil)
-    iosSettingsApplyLayout = nil
+    ## End the mount `isonim_settings_start` made. Does nothing when there
+    ## is none, so the host may call it on every teardown.
+    if iosSettingsMount != nil:
+      unmountSettingsApp(iosSettingsMount)
+      iosSettingsMount = nil
 
   proc isonim_settings_start(rootView: pointer;
                              width, height, saTop, saBottom: cdouble)
       {.exportc, cdecl, dynlib.} =
-    ## Stream-app entry point for the settings demo. The Swift host
-    ## passes the `FrameStreamingViewController.view` as `rootView`
-    ## plus the device's logical bounds + safe-area insets. We
-    ## construct `SettingsVM` from the demo catalog, mount the
-    ## settings shell against the `UIKitRenderer`, and attach the
-    ## resulting `UIView` subtree to the host view.
-    # Started again: what the previous start built is torn down first,
-    # so its effects stop observing and its view leaves the host view.
+    ## Mount the settings sheet into the Swift host's `rootView`, given the
+    ## view's logical bounds and safe-area insets. A second call replaces
+    ## the first mount.
     isonim_settings_stop()
-    iosSettingsRootView = Id(rootView)
-    iosSettingsScreenWidth = width
-    iosSettingsScreenHeight = height
-    iosSettingsSafeAreaTop = saTop
-    iosSettingsSafeAreaBottom = saBottom
-
-    # The ViewModel is built outside the View's root: the root owns only
-    # the View (`services/view_root`), which `isonim_settings_stop`
-    # disposes.
-    let catalog = buildDemoSettingsCatalog()
-    iosSettingsVm = newSettingsVM(newSettingsStore(catalog), catalog)
-    if iosSettingsView.isNil: iosSettingsView = newViewRoot()
-    iosSettingsView.mount proc() =
-      # The root stays after this call returns: the subscriptions
-      # registered here keep the Stream app re-rendering when SettingsVM
-      # signals change.
-      iosSettingsEngine = newLayoutEngine()
-      let rendered =
-        settings_app.runSettingsApp(iosSettingsVm, iosSettingsEngine)
-      iosSettingsRenderedRoot = Id(rendered)
-
-      let safeWidth = iosSettingsScreenWidth
-      let safeHeight =
-        iosSettingsScreenHeight - iosSettingsSafeAreaTop - iosSettingsSafeAreaBottom
-      let setFrameSel = sel("setFrame:")
-      let rootHandle = cast[int64](cast[pointer](rendered))
-      let engine = iosSettingsEngine
-
-      iosSettingsApplyLayout = proc() =
-        engine.calculateLayout(safeWidth, safeHeight)
-        for (handle, layout) in engine.allLayouts():
-          if layout.width > 0 and layout.height > 0 and handle != rootHandle:
-            let view = Id(cast[pointer](handle))
-            let rect = CGRect(
-              origin: CGPoint(x: CGFloat(layout.x), y: CGFloat(layout.y)),
-              size: CGSize(width: CGFloat(layout.width),
-                           height: CGFloat(layout.height)))
-            msgSendVoidCGRect(view, setFrameSel, rect)
-
-      iosSettingsApplyLayout()
-
-      # Reactive layout: re-run when the active group flips or any
-      # of the per-group items' values change. The createRenderEffect
-      # inside the shell handles structural rebuilds; this effect
-      # re-flushes layout after the structural change so the device
-      # sees the new geometry.
-      let settingsVm = iosSettingsVm
-      let applyLayout = iosSettingsApplyLayout
-      createRenderEffect proc() =
-        discard settingsVm.activeGroupId.val
-        applyLayout()
-
-      msgSendVoidCGRect(iosSettingsRenderedRoot, setFrameSel,
-        CGRect(origin: CGPoint(x: 0, y: iosSettingsSafeAreaTop),
-               size: CGSize(width: iosSettingsScreenWidth,
-                            height: safeHeight)))
-      uiAddSubview(iosSettingsRootView, iosSettingsRenderedRoot)
-      # Force an immediate UIKit layout pass on the host view so the
-      # very first `drawHierarchy(in:afterScreenUpdates:false)` capture
-      # in `FrameStreamingViewController.tick` already includes the
-      # just-attached settings subtree instead of the bare background
-      # colour the host UIView paints by default.
-      uiSetNeedsLayout(iosSettingsRootView)
-      uiLayoutIfNeeded(iosSettingsRootView)
+    iosSettingsMount = mountSettingsApp(Id(rootView), width, height,
+                                        saTop, saBottom)
 
   when isMainModule:
     createRoot proc(dispose: proc()) =
