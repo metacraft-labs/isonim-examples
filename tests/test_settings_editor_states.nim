@@ -1,7 +1,8 @@
 ## The settings app's editor states: each is the stand-in with parameters
 ## and a network profile, opens on its group, reaches its expected state
 ## with its stored values, keeps every control working, and is reachable
-## in the native launchers' story dispatch.
+## in the examples editor as a mounted story and in the native launchers'
+## story dispatch.
 ##
 ## No mocks: the ViewModel runs over the stand-in (the real settings
 ## service over a fixture store) behind the network simulator, on fake
@@ -12,8 +13,11 @@ import std/[json, options, strutils, tables, unittest]
 import nim_everywhere
 import nim_everywhere/async_compat
 
+import isonim/editor/types
 import settings_app/editor_states as settings_states
 import settings_app/core/story_ids as settings_ids
+import editor/stories
+import editor/workspace as demo_workspace
 import editor/backends/story_dispatch_demo
 import ./helpers/conversation_drive
 
@@ -136,6 +140,28 @@ suite "settings editor states":
     check not b.toggleValue("appearance.dark_mode")
     a.dispose()
     b.dispose()
+
+  test "the editor catalog lists every state as a mounted story":
+    let ctx = newFakeAsyncContext()
+    ctx.install()
+    defer: ctx.uninstall()
+    let ws = newDemoEditorWorkspace()
+    var listed: seq[string]
+    for g in ws.storyGroups:
+      if g.name in SettingsStoryGroups:
+        for item in g.items: listed.add g.name & " / " & item.name
+    check listed.len == settingsEditorStates().len
+    for state in settingsEditorStates():
+      checkpoint state.name
+      check state.group & " / " & state.name in listed
+      let kind = if state.group == SettingsPagesGroup: skPage else: skComponent
+      let preview = ws.previewHook(StoryRef(group: state.group,
+        name: state.name, kind: kind), pbWeb)
+      check preview.status == ppsRendered
+      check "data-mounted-story=\"true\"" in preview.documentHtml
+      check ".settings-item" in preview.documentHtml   # the app's styles
+      check preview.metadata.sourceFile == sourceFileFor(state.group,
+        state.name, kind)
 
   test "the native launchers' dispatch shows a story's stored values":
     let ctx = newFakeAsyncContext()

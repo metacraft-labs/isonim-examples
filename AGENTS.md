@@ -330,7 +330,11 @@ settings_app/editor_states.nim  # each settings story: stand-in params + profile
 - Each settings story (the pages, and the Group / ToggleItem / ChoiceItem /
   NumberItem component stories) is an editor state: the stand-in with the
   values that differ from the defaults, its failing operations and a
-  network profile. The native launchers show a story by putting their one
+  network profile. `editor/settings_mount.nim` mounts the live View, or the
+  story's one group or item, into the web preview with the same web leaves
+  as the headless tests (`settings_app/web/leaves_body.nim`) over the
+  browser DOM; `just test-browser-settings` drives those stories in a
+  headless browser. The native launchers show a story by putting their one
   ViewModel over that state's stand-in and opening its group, so
   "ToggleItem / On" shows the toggle on.
 - On Android, rebuilding the screen disposes of the previous View's root

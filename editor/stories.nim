@@ -30,6 +30,7 @@ import isonim/editor/views/icons as editor_icons
 
 import conversation_app/editor_states
 import task_app/editor_states as task_states
+import settings_app/editor_states as settings_states
 
 const
   TaskAppSource* = "task_app/core/vm.nim"
@@ -137,6 +138,16 @@ proc taskStoryItems(group: string; kind: StoryKind): seq[StoryItem] =
         kind: kind, group: group,
         usesVectorSymbols: taskVectorSymbols(group, state.name))
 
+proc settingsStoryItems(group: string; kind: StoryKind): seq[StoryItem] =
+  ## The settings app's stories of `group`, one per editor state
+  ## (`settings_app/editor_states.nim`). They are mounted live: each is the
+  ## ViewModel over the stand-in with the state's parameters and network
+  ## profile (see `editor/settings_mount.nim`).
+  for state in settingsEditorStates():
+    if state.group == group:
+      result.add StoryItem(name: state.name, description: state.description,
+        kind: kind, group: group)
+
 proc buildDemoStoryGroups*(): seq[StoryGroup] =
   ## Return the editor's storyboard for the isonim-examples demo apps.
   ##
@@ -186,19 +197,10 @@ proc buildDemoStoryGroups*(): seq[StoryGroup] =
     items: taskStoryItems(TaskPagesGroup, skPage))
 
   groups.add StoryGroup(
-    name: "Settings App / Pages", kind: skPage, expanded: true,
-    description: "Full settings-app screens against the shared SettingsVM.",
-    items: @[
-      StoryItem(name: "Preferences",
-                description: "All three groups (Appearance, Editor, Notifications)",
-                kind: skPage, group: "Settings App / Pages"),
-      StoryItem(name: "Appearance Group",
-                description: "Single-group preview: dark mode + theme + font",
-                kind: skPage, group: "Settings App / Pages"),
-      StoryItem(name: "Editor Group",
-                description: "Tabs-to-spaces, tab width, line endings",
-                kind: skPage, group: "Settings App / Pages"),
-    ])
+    name: SettingsPagesGroup, kind: skPage, expanded: true,
+    description: "The settings app over its stand-in services, under " &
+      "different values, failures and network conditions.",
+    items: settingsStoryItems(SettingsPagesGroup, skPage))
 
   # The conversation app's pages are mounted live (see
   # `editor/conversation_mount.nim`): each is the ViewModel over the
@@ -236,55 +238,24 @@ proc buildDemoStoryGroups*(): seq[StoryGroup] =
     items: taskStoryItems(TaskSummaryBarGroup, skComponent))
 
   groups.add StoryGroup(
-    name: "Settings App / Group", kind: skComponent, expanded: false,
+    name: SettingsGroupGroup, kind: skComponent, expanded: false,
     description: "Wraps header + items for one settings group.",
-    items: @[
-      StoryItem(name: "Appearance",
-                description: "Dark mode toggle + theme choice + font number",
-                kind: skComponent, group: "Settings App / Group"),
-      StoryItem(name: "Editor",
-                description: "Tabs-to-spaces toggle + tab width + line endings",
-                kind: skComponent, group: "Settings App / Group"),
-      StoryItem(name: "Notifications",
-                description: "Two toggles + poll interval (ms)",
-                kind: skComponent, group: "Settings App / Group"),
-    ])
+    items: settingsStoryItems(SettingsGroupGroup, skComponent))
 
   groups.add StoryGroup(
-    name: "Settings App / ToggleItem", kind: skComponent, expanded: false,
+    name: SettingsToggleItemGroup, kind: skComponent, expanded: false,
     description: "Bool setting with label, description, and switch.",
-    items: @[
-      StoryItem(name: "Off",
-                description: "Default value, switch in off position",
-                kind: skComponent, group: "Settings App / ToggleItem"),
-      StoryItem(name: "On",
-                description: "User flipped it on",
-                kind: skComponent, group: "Settings App / ToggleItem"),
-    ])
+    items: settingsStoryItems(SettingsToggleItemGroup, skComponent))
 
   groups.add StoryGroup(
-    name: "Settings App / ChoiceItem", kind: skComponent, expanded: false,
+    name: SettingsChoiceItemGroup, kind: skComponent, expanded: false,
     description: "Enum setting rendered as a dropdown / option list.",
-    items: @[
-      StoryItem(name: "Default",
-                description: "First option selected (theme=Default)",
-                kind: skComponent, group: "Settings App / ChoiceItem"),
-      StoryItem(name: "Alternate",
-                description: "Second option selected (theme=Solarized)",
-                kind: skComponent, group: "Settings App / ChoiceItem"),
-    ])
+    items: settingsStoryItems(SettingsChoiceItemGroup, skComponent))
 
   groups.add StoryGroup(
-    name: "Settings App / NumberItem", kind: skComponent, expanded: false,
+    name: SettingsNumberItemGroup, kind: skComponent, expanded: false,
     description: "Bounded integer setting with min/max/step clamping.",
-    items: @[
-      StoryItem(name: "Default",
-                description: "Initial value (font_size=14)",
-                kind: skComponent, group: "Settings App / NumberItem"),
-      StoryItem(name: "Clamped",
-                description: "Value rejected below min, snapped to 10",
-                kind: skComponent, group: "Settings App / NumberItem"),
-    ])
+    items: settingsStoryItems(SettingsNumberItemGroup, skComponent))
 
   # ---- Editor Chrome / Icons (2026-05-28) -------------------------------
   # The chrome-icons showcase renders the editor's right-sidebar tab bar
@@ -838,142 +809,6 @@ body {
 .flow-step .body .step-desc { font-size: 12px; color: #6B6F80; line-height: 1.5; }
 """
 
-func renderSettingsAppearanceHtml(): string =
-  ## Catalog parity: the three pills below match
-  ## `buildDemoSettingsCatalog()` byte-for-byte
-  ## (`Default / Solarized / Dracula`) so the Web cell is in lock-step
-  ## with the TUI / GPUI / Freya rendering of the same `SettingsVM`.
-  """
-<section class="card">
-  <div class="group-title">Appearance</div>
-  <div class="row">
-    <div class="row-label">
-      <div class="row-title">Dark mode</div>
-      <div class="row-hint">Use the system preference at startup, then remember the choice</div>
-    </div>
-    <div class="toggle on"></div>
-  </div>
-  <div class="row">
-    <div class="row-label">
-      <div class="row-title">Theme</div>
-      <div class="row-hint">Color scheme applied to the entire workspace</div>
-    </div>
-    <div class="choice">
-      <span class="choice-pill active">Default</span>
-      <span class="choice-pill">Solarized</span>
-      <span class="choice-pill">Dracula</span>
-    </div>
-  </div>
-  <div class="row">
-    <div class="row-label">
-      <div class="row-title">Font size</div>
-      <div class="row-hint">Editor body text, points</div>
-    </div>
-    <div class="stepper">
-      <span class="stepper-button">&minus;</span>
-      <span class="stepper-value">14 pt</span>
-      <span class="stepper-button">+</span>
-    </div>
-  </div>
-</section>
-"""
-
-func renderSettingsEditorHtml(): string =
-  ## Catalog parity: `Tab width` default = 4 (`buildDemoSettingsCatalog`
-  ## `editor.tab_width`), rendered through the explicit `[-] N [+]`
-  ## stepper so the readout is unambiguous (the reviewer's pre-fix
-  ## screenshot read `4 4` because the bare `<input class="number">`
-  ## visually echoed the value next to UA spinner stubs).
-  """
-<section class="card">
-  <div class="group-title">Editor</div>
-  <div class="row">
-    <div class="row-label">
-      <div class="row-title">Insert spaces for tabs</div>
-      <div class="row-hint">Convert tab keypresses to soft tabs on commit</div>
-    </div>
-    <div class="toggle on"></div>
-  </div>
-  <div class="row">
-    <div class="row-label">
-      <div class="row-title">Tab width</div>
-      <div class="row-hint">Number of spaces per indent level</div>
-    </div>
-    <div class="stepper">
-      <span class="stepper-button">&minus;</span>
-      <span class="stepper-value">4</span>
-      <span class="stepper-button">+</span>
-    </div>
-  </div>
-  <div class="row">
-    <div class="row-label">
-      <div class="row-title">Line endings</div>
-      <div class="row-hint">End-of-line sequence written on save</div>
-    </div>
-    <div class="choice">
-      <span class="choice-pill active">LF</span>
-      <span class="choice-pill">CRLF</span>
-      <span class="choice-pill">CR</span>
-    </div>
-  </div>
-</section>
-"""
-
-func formatPollIntervalDisplay(valueMs: int): string =
-  ## Humanise the stepper readout: sub-second values keep the raw
-  ## `ms` suffix so the user can tell they're below one second, while
-  ## anything from 1000 ms upwards collapses to integer seconds (or
-  ## one decimal for non-multiples) for readability. Catalog value
-  ## stays in milliseconds — only the rendered string changes.
-  if valueMs < 1000:
-    $valueMs & " ms"
-  elif valueMs mod 1000 == 0:
-    $(valueMs div 1000) & " s"
-  else:
-    let whole = valueMs div 1000
-    let tenths = (valueMs mod 1000) div 100
-    $whole & "." & $tenths & " s"
-
-func renderSettingsNotificationsHtml(): string =
-  ## Catalog parity: `notifications.poll_interval_ms` default = 5000,
-  ## suffix `ms`. Rendered through the same `[-] N suffix [+]` stepper
-  ## convention used by the Appearance / Editor groups so the readout
-  ## is unambiguous. The display is humanised via
-  ## `formatPollIntervalDisplay` so the user reads `5 s` instead of
-  ## `5000 ms`; the catalog value itself stays in milliseconds.
-  let pollMs = 5000
-  let pollDisplay = formatPollIntervalDisplay(pollMs)
-  """
-<section class="card">
-  <div class="group-title">Notifications</div>
-  <div class="row">
-    <div class="row-label">
-      <div class="row-title">Play sounds</div>
-      <div class="row-hint">Audio cue on new mentions</div>
-    </div>
-    <div class="toggle on"></div>
-  </div>
-  <div class="row">
-    <div class="row-label">
-      <div class="row-title">Show badges</div>
-      <div class="row-hint">Numeric dot on the sidebar entry</div>
-    </div>
-    <div class="toggle"></div>
-  </div>
-  <div class="row">
-    <div class="row-label">
-      <div class="row-title">Poll interval</div>
-      <div class="row-hint">How often to check for new notifications</div>
-    </div>
-    <div class="stepper">
-      <span class="stepper-button">&minus;</span>
-      <span class="stepper-value">""" & pollDisplay & """</span>
-      <span class="stepper-button">+</span>
-    </div>
-  </div>
-</section>
-"""
-
 func renderTokensHtml(title: string): string =
   let titleHtml = title
   """
@@ -1050,69 +885,6 @@ func renderFlowHtml(steps: openArray[(string, string)]): string =
     result.add steps[i][1]
     result.add "</div></div></div>"
   result.add "</section>"
-
-func renderSettingsComponentHtml(group, name: string): string =
-  if group == "Settings App / Group":
-    case name
-    of "Appearance": renderSettingsAppearanceHtml()
-    of "Editor": renderSettingsEditorHtml()
-    of "Notifications": renderSettingsNotificationsHtml()
-    else: renderSettingsAppearanceHtml()
-  elif group == "Settings App / ToggleItem":
-    let state = (if name == "On": "on" else: "")
-    """
-<div class="card">
-  <div class="row">
-    <div class="row-label">
-      <div class="row-title">Dark mode</div>
-      <div class="row-hint">Use the system preference at startup</div>
-    </div>
-    <div class="toggle """ & state & """"></div>
-  </div>
-</div>
-"""
-  elif group == "Settings App / ChoiceItem":
-    let active = (if name == "Alternate": 1 else: 0)
-    let p0 = if active == 0: " active" else: ""
-    let p1 = if active == 1: " active" else: ""
-    """
-<div class="card">
-  <div class="row">
-    <div class="row-label">
-      <div class="row-title">Theme</div>
-      <div class="row-hint">Color scheme applied to the entire workspace</div>
-    </div>
-    <div class="choice">
-      <span class="choice-pill""" & p0 & """">Default</span>
-      <span class="choice-pill""" & p1 & """">Solarized</span>
-    </div>
-  </div>
-</div>
-"""
-  elif group == "Settings App / NumberItem":
-    let value = (if name == "Clamped": "10" else: "14")
-    """
-<div class="card">
-  <div class="row">
-    <div class="row-label">
-      <div class="row-title">Font size</div>
-      <div class="row-hint">Editor body text, points</div>
-    </div>
-    <input class="number" value=""" & "\"" & value & "\"" & """ />
-  </div>
-</div>
-"""
-  else:
-    """
-<div class="card">
-  <div class="group-title">""" & group & """</div>
-  <div class="row">
-    <div class="row-label">
-      <div class="row-title">""" & name & """</div>
-    </div>
-  </div>
-</div>
-"""
 
 func renderChromeIconsBarHtml(set: editor_icons.IconSet): string =
   ## Build the visible tab-bar row for a given icon set. The structure
@@ -1335,23 +1107,30 @@ proc renderPreviewContentHtml(item: StoryItem): string =
     of TaskPagesGroup:
       # Mounted live (`editor/task_mount.nim`); see `demoPreviewHook`.
       ""
-    of "Settings App / Pages":
-      case item.name
-      of "Preferences":
-        renderSettingsAppearanceHtml() & renderSettingsEditorHtml() &
-          renderSettingsNotificationsHtml()
-      of "Appearance Group": renderSettingsAppearanceHtml()
-      of "Editor Group": renderSettingsEditorHtml()
-      else: renderSettingsAppearanceHtml()
+    of SettingsPagesGroup:
+      # Mounted live (`editor/settings_mount.nim`); see `demoPreviewHook`.
+      ""
     else: ""
   of skComponent:
     if item.group.startsWith("Task App"):
       # Mounted live (`editor/task_mount.nim`); see `demoPreviewHook`.
       ""
+    elif item.group in SettingsStoryGroups:
+      # Mounted live (`editor/settings_mount.nim`); see `demoPreviewHook`.
+      ""
     elif item.group == "Editor Chrome / Icons":
       renderChromeIconsShowcaseHtml()
     else:
-      renderSettingsComponentHtml(item.group, item.name)
+      """
+<div class="card">
+  <div class="group-title">""" & item.group & """</div>
+  <div class="row">
+    <div class="row-label">
+      <div class="row-title">""" & item.name & """</div>
+    </div>
+  </div>
+</div>
+"""
   of skPattern:
     """
 <div class="card">
@@ -1870,6 +1649,43 @@ func backendBandLabel(platform: Platform): string =
   of pbAndroid: "Android - Material 3 dark"
   of pbIos: "iOS - UIKit on device"
 
+const settingsMountedStyles = """
+.settings-app-web { display: flex; min-height: 100%; color: #E6E6F0;
+  font-family: -apple-system, BlinkMacSystemFont, 'Inter', system-ui, sans-serif;
+  font-size: 14px; }
+.settings-sidebar { width: 200px; padding: 24px 12px; background: #15161F;
+  border-right: 1px solid #2A2C3A; }
+.settings-sidebar-title { font-size: 16px; font-weight: 600; margin: 0 0 12px 8px; }
+.settings-group-list { list-style: none; margin: 0; padding: 0; }
+.settings-group-button { width: 100%; text-align: left; padding: 8px;
+  background: none; border: 0; border-radius: 6px; color: #9CA0B0;
+  font: inherit; cursor: pointer; }
+.settings-group-list li.active .settings-group-button { background: #23243A;
+  color: #ECEDF3; }
+.settings-pane { flex: 1; padding: 24px 32px; }
+.settings-group { display: flex; flex-direction: column; gap: 12px;
+  color: #E6E6F0; max-width: 560px; }
+.settings-group-header-label { font-size: 18px; font-weight: 600; margin: 0; }
+.settings-group-header-description { color: #9CA0B0; margin: 4px 0 0; }
+.settings-item { display: grid; grid-template-columns: 1fr auto;
+  align-items: center; gap: 2px 16px; padding: 12px 16px; color: #E6E6F0;
+  background: #15161F; border: 1px solid #2A2C3A; border-radius: 10px; }
+.settings-label { grid-column: 1; font-weight: 500; }
+.setting-description { grid-column: 1; color: #6B6F80; font-size: 12px; }
+.settings-item > input, .settings-number, .settings-choice { grid-column: 2;
+  grid-row: 1 / span 2; }
+.settings-number { display: flex; align-items: center; gap: 6px; }
+.settings-number input, .settings-choice select { background: #0F1117;
+  color: #ECEDF3; border: 1px solid #2A2C3A; border-radius: 6px;
+  padding: 4px 8px; font: inherit; }
+.settings-number input { width: 72px; }
+.settings-number-suffix { color: #9CA0B0; }
+input[type=checkbox] { width: 18px; height: 18px; accent-color: #7C7AED; }
+"""
+  ## The settings app's look in the editor's preview. Its web leaves carry
+  ## structure and classes only; the product styles them with its own
+  ## stylesheet, and this is the editor's.
+
 func previewDocumentHtmlFor(item: StoryItem; title, body: string;
                             platform: Platform): string =
   let subtitle = if body.len > 0: body else: item.description
@@ -1885,12 +1701,15 @@ func previewDocumentHtmlFor(item: StoryItem; title, body: string;
     result.add "\">"
     result.add overlay
     result.add "</style>"
-  let mounted = item.group in TaskStoryGroups
+  let mounted = item.group in TaskStoryGroups or
+    item.group in SettingsStoryGroups
   if mounted:
     # The mount hook puts the live component before `main` in the body;
     # show the story's header above it.
     result.add "<style>body{display:flex;flex-direction:column}" &
       "body>main.app{order:-1}</style>"
+  if item.group in SettingsStoryGroups:
+    result.add "<style>" & settingsMountedStyles & "</style>"
   result.add "</head><body data-backend=\""
   result.add $platform
   if mounted: result.add "\" data-mounted-story=\"true"
@@ -1916,9 +1735,11 @@ func mountedDocumentHtml(item: StoryItem; title: string;
                          platform: Platform): string =
   ## An empty page for a mounted story: the editor's mount hook renders the
   ## live screen into its body.
+  let appStyles =
+    if item.group == SettingsPagesGroup: settingsMountedStyles else: ""
   "<!doctype html><html><head><meta charset=\"utf-8\"/><title>" & title &
     "</title><style>html,body{margin:0;height:100%;background:#0F1117}" &
-    "</style></head><body data-backend=\"" & $platform &
+    appStyles & "</style></head><body data-backend=\"" & $platform &
     "\" data-story=\"" & item.group & "/" & item.name &
     "\" data-mounted-story=\"true\"></body></html>"
 
@@ -1944,7 +1765,8 @@ proc demoPreviewHook*(story: StoryRef; platform: Platform): ProjectPreview =
     fixtureName: item.group & "." & item.name,
     renderKind: item.kind.renderKind)
   let html =
-    if item.group == ConversationStoryGroup or item.group == TaskPagesGroup:
+    if item.group == ConversationStoryGroup or item.group == TaskPagesGroup or
+        item.group == SettingsPagesGroup:
       mountedDocumentHtml(item, title, platform)
     else:
       previewDocumentHtmlFor(item, title, body, platform)
