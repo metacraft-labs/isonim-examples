@@ -31,11 +31,6 @@ proc typedText(r: DomRenderer; input: DomElement): string =
 proc showText(r: DomRenderer; input: DomElement; text: string) =
   r.setInputValue(input, text)
 
-proc childAt(r: DomRenderer; node: DomElement; i: int): DomElement =
-  result = r.firstChild(node)
-  for _ in 0 ..< i:
-    result = r.nextSibling(result)
-
 proc Loading(r: DomRenderer; parent: DomElement; body: proc(): DomElement;
              fallback: proc(): DomElement) =
   ## The loading boundary over the editor's renderer, as

@@ -47,7 +47,4 @@ proc typedText(r: MockRenderer; input: MockNode): string =
 proc showText(r: MockRenderer; input: MockNode; text: string) =
   r.setAttribute(input, "value", text)
 
-proc childAt(r: MockRenderer; node: MockNode; i: int): MockNode =
-  node.children[i]
-
 include task_app/web/leaves_body

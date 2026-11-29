@@ -5,14 +5,17 @@
 ## `MockRenderer`, for tests and the web launcher) and by
 ## `task_app/web/dom_leaves.nim` (over the browser DOM, for the IsoNim
 ## Editor's live preview). The including module declares the renderer and
-## node types as `LeafRenderer` and `LeafNode`, and the three operations
-## that differ between them:
+## node types as `LeafRenderer` and `LeafNode`, and the operations that
+## differ between them:
 ##
 ## - `typedText(r, input)` — the text the user typed into an input;
 ## - `showText(r, input, text)` — show `text` in an input;
-## - `childAt(r, node, i)` — the `i`-th child element;
 ## - `Loading(r, parent, body, fallback)` — the renderer's loading boundary
 ##   (`isonim/core/loading`), which `taskList` puts the rows under.
+##
+## Each leaf builds its nodes in one `ui(r):` block, with its styles
+## written as DSL attributes; the nodes its effects and listeners bind are
+## named with `ref =`.
 
 type
   TaskAppWebLeavesState* = ref object
@@ -88,23 +91,20 @@ proc makeRemoveHandler(vm: TaskAppVM; id: int): proc() =
 # Layer-1 leaf procs
 # ----------------------------------------------------------------------------
 
+const FontStack =
+  "-apple-system, BlinkMacSystemFont, 'Inter', 'Segoe UI', system-ui, sans-serif"
+
 proc appShell*(r: LeafRenderer; vm: TaskAppVM): LeafNode =
   ## Outer wrapper — dark canvas, default text colour, generous outer
   ## padding so the first row's card chrome breathes against the pane
   ## edge. Children (input / filter / list / summary) stack vertically
   ## with an 8 px rhythm.
   discard vm
-  result = ui(r):
-    tdiv(class = "task-app")
-  r.setStyle(result, "background-color", ColorCanvas)
-  r.setStyle(result, "color", ColorTextPrimary)
-  r.setStyle(result, "font-family",
-             "-apple-system, BlinkMacSystemFont, 'Inter', 'Segoe UI', system-ui, sans-serif")
-  r.setStyle(result, "padding", "16px")
-  r.setStyle(result, "display", "flex")
-  r.setStyle(result, "flex-direction", "column")
-  r.setStyle(result, "gap", "12px")
-  r.setStyle(result, "min-height", "100%")
+  ui(r):
+    tdiv(class = "task-app", background_color = ColorCanvas,
+         color = ColorTextPrimary, font_family = FontStack,
+         padding = "16px", display = "flex", flex_direction = "column",
+         gap = "12px", min_height = "100%")
 
 proc taskInput*(r: LeafRenderer; vm: TaskAppVM): LeafNode =
   ## Text input + add button. The input node is captured via the DSL
@@ -112,51 +112,32 @@ proc taskInput*(r: LeafRenderer; vm: TaskAppVM): LeafNode =
   ## submit time. The seeded `value` attribute mirrors `vm.inputText`
   ## through a `createRenderEffect` so a programmatic
   ## `vm.setInputText("…")` is reflected without rebuilding the node.
+  ##
+  ## The wrapper is a card-style row carrying the input and the Add CTA
+  ## side by side. The input is bezel-less: it lives inside the card, so
+  ## the surface and the input share one outer chrome (as on freya and
+  ## cocoa). The CTA is content-hugging, indigo with white text; it sets
+  ## both `background` and `background-color`, so any UA `buttonface`
+  ## default is overridden, and `border: none`, so it stays filled.
   let s = leavesFor(vm)
   var inpRef, addBtnRef: LeafNode
   result = ui(r):
-    tdiv(class = "task-input"):
-      input(`type` = "text", placeholder = "New task...",
-            ref = inpRef)
-      button(ref = addBtnRef):
+    tdiv(class = "task-input", display = "flex", align_items = "center",
+         gap = "10px", background_color = ColorSurface,
+         border = "1px solid " & ColorSurfaceBorder, border_radius = "10px",
+         padding = "12px 16px"):
+      input(`type` = "text", placeholder = "New task...", ref = inpRef,
+            flex = "1", background_color = "transparent",
+            color = ColorTextPrimary, border = "0", outline = "none",
+            font_size = "14px", font_family = "inherit")
+      button(ref = addBtnRef, background = ColorAccent,
+             background_color = ColorAccent, color = ColorWhite,
+             border = "none", padding = "8px 16px", border_radius = "6px",
+             font_size = "13px", font_weight = "600",
+             font_family = "inherit", cursor = "pointer",
+             min_width = "110px", text_align = "center"):
         text "Add Task"
   s.inputNode = inpRef
-
-  # Wrapper — card-style row carrying input + Add CTA side by side.
-  r.setStyle(result, "display", "flex")
-  r.setStyle(result, "align-items", "center")
-  r.setStyle(result, "gap", "10px")
-  r.setStyle(result, "background-color", ColorSurface)
-  r.setStyle(result, "border", "1px solid " & ColorSurfaceBorder)
-  r.setStyle(result, "border-radius", "10px")
-  r.setStyle(result, "padding", "12px 16px")
-
-  # Input field — bezel-less; lives inside the card so the surface and
-  # input share one outer chrome (mirrors freya / cocoa).
-  r.setStyle(inpRef, "flex", "1")
-  r.setStyle(inpRef, "background-color", "transparent")
-  r.setStyle(inpRef, "color", ColorTextPrimary)
-  r.setStyle(inpRef, "border", "0")
-  r.setStyle(inpRef, "outline", "none")
-  r.setStyle(inpRef, "font-size", "14px")
-  r.setStyle(inpRef, "font-family", "inherit")
-
-  # Add Task CTA — content-hugging, indigo accent, white text. Round-10
-  # uses both `background` and `background-color` so any UA `buttonface`
-  # default is fully overridden, and sets `border: none` to keep the
-  # CTA filled (no UA outline-only fallback).
-  r.setStyle(addBtnRef, "background", ColorAccent)
-  r.setStyle(addBtnRef, "background-color", ColorAccent)
-  r.setStyle(addBtnRef, "color", ColorWhite)
-  r.setStyle(addBtnRef, "border", "none")
-  r.setStyle(addBtnRef, "padding", "8px 16px")
-  r.setStyle(addBtnRef, "border-radius", "6px")
-  r.setStyle(addBtnRef, "font-size", "13px")
-  r.setStyle(addBtnRef, "font-weight", "600")
-  r.setStyle(addBtnRef, "font-family", "inherit")
-  r.setStyle(addBtnRef, "cursor", "pointer")
-  r.setStyle(addBtnRef, "min-width", "110px")
-  r.setStyle(addBtnRef, "text-align", "center")
 
   let inputRef = inpRef
   createRenderEffect proc() =
@@ -182,39 +163,32 @@ proc makeFilterSelectionEffect(r: LeafRenderer; vm: TaskAppVM;
       r.setStyle(btn, "color", ColorTextMuted)
       r.setStyle(btn, "border", "1px solid " & ColorChipBorder)
 
+const FilterModes = [fmAll, fmActive, fmCompleted]
+
 proc filterBar*(r: LeafRenderer; vm: TaskAppVM): LeafNode =
-  ## Three filter buttons. The active chip's indigo accent is driven by
-  ## a `createRenderEffect` over `vm.filter` so flipping the signal
-  ## updates the chip without rebuilding the bar.
+  ## Three filter buttons in a content-hugging pill row with a 6 px gap:
+  ## pill-shaped, content-hugging width, 4×12 px padding (8-px rhythm).
+  ## The active chip's indigo accent is driven by a `createRenderEffect`
+  ## over `vm.filter` so flipping the signal updates the chip without
+  ## rebuilding the bar.
   let s = leavesFor(vm)
-  s.filterNodes = @[]
+  var buttons: array[FilterModes.len, LeafNode]
   result = ui(r):
-    tdiv(class = "filter-bar"):
-      for fm in [fmAll, fmActive, fmCompleted]:
+    tdiv(class = "filter-bar", display = "flex", gap = "6px",
+         align_self = "flex-start"):
+      for i, fm in FilterModes:
         let lbl = $fm
-        button:
+        button(ref = buttons[i], `data-filter` = lbl.toLowerAscii,
+               padding = "4px 12px", border_radius = "6px",
+               font_size = "12px", font_weight = "500",
+               font_family = "inherit", min_width = "80px",
+               text_align = "center", cursor = "pointer"):
           text lbl
 
-  # Filter bar layout — content-hugging pill row with 6 px gap.
-  r.setStyle(result, "display", "flex")
-  r.setStyle(result, "gap", "6px")
-  r.setStyle(result, "align-self", "flex-start")
-
-  for i, fm in [fmAll, fmActive, fmCompleted]:
-    let btn = r.childAt(result, i)
+  s.filterNodes = @[]
+  for i, fm in FilterModes:
+    let btn = buttons[i]
     s.filterNodes.add btn
-    r.setAttribute(btn, "data-filter", ($fm).toLowerAscii)
-
-    # Pill shape, content-hugging width, 4×12 px padding (8-px rhythm).
-    r.setStyle(btn, "padding", "4px 12px")
-    r.setStyle(btn, "border-radius", "6px")
-    r.setStyle(btn, "font-size", "12px")
-    r.setStyle(btn, "font-weight", "500")
-    r.setStyle(btn, "font-family", "inherit")
-    r.setStyle(btn, "min-width", "80px")
-    r.setStyle(btn, "text-align", "center")
-    r.setStyle(btn, "cursor", "pointer")
-
     makeFilterSelectionEffect(r, vm, btn, fm)
     r.addEventListener(btn, "click",
                        makeFilterClickHandler(vm, fm))
@@ -224,105 +198,58 @@ proc renderTaskRow(r: LeafRenderer; vm: TaskAppVM; t: Task): LeafNode =
   ## border-radius 8px and 12×16 px padding; the `task-list` parent
   ## supplies the 8-px vertical gap between rows. The toggle is a
   ## small (~20 px) rounded box that flips to indigo fill with a
-  ## white checkmark when the task is completed.
+  ## white checkmark when the task is completed. The remove button is a
+  ## tertiary affordance — small, muted, no background fill.
   let taskId = t.id
   let completed = t.completed
   let marker = if completed: "✓" else: ""
-  let display = t.name
+  let caption = t.name
+  var toggleBtn, removeBtn: LeafNode
   result = ui(r):
-    li(`data-task-id` = $taskId):
-      button:
+    li(`data-task-id` = $taskId, display = "flex", align_items = "center",
+       gap = "12px", background_color = ColorSurface,
+       border = "1px solid " & ColorSurfaceBorder, border_radius = "8px",
+       padding = "12px 16px", list_style = "none"):
+      button(ref = toggleBtn, width = "20px", height = "20px",
+             padding = "0", border_radius = "5px", display = "inline-flex",
+             align_items = "center", justify_content = "center",
+             font_size = "12px", font_weight = "700", cursor = "pointer",
+             flex_shrink = "0",
+             background_color = (if completed: ColorAccent else: "transparent"),
+             border = "1px solid " &
+               (if completed: ColorAccent else: ColorCheckBorder),
+             color = (if completed: ColorWhite else: "transparent")):
         text marker
-      span:
-        text display
-      button:
+      span(flex = "1", font_size = "14px", line_height = "1.4",
+           color = (if completed: ColorTextMuted else: ColorTextPrimary),
+           text_decoration = (if completed: "line-through" else: "none")):
+        text caption
+      button(ref = removeBtn, width = "20px", height = "20px",
+             padding = "0", background_color = "transparent", border = "0",
+             color = ColorTextMuted, font_size = "16px", line_height = "1",
+             cursor = "pointer", flex_shrink = "0", border_radius = "4px"):
         text "×"
-
-  # Row card surface — distinct from canvas, comfortable inner padding,
-  # 8-px rhythm courtesy of the parent `task-list` gap.
-  r.setStyle(result, "display", "flex")
-  r.setStyle(result, "align-items", "center")
-  r.setStyle(result, "gap", "12px")
-  r.setStyle(result, "background-color", ColorSurface)
-  r.setStyle(result, "border", "1px solid " & ColorSurfaceBorder)
-  r.setStyle(result, "border-radius", "8px")
-  r.setStyle(result, "padding", "12px 16px")
-  r.setStyle(result, "list-style", "none")
-
-  let toggleBtn = r.childAt(result, 0)
-  # ~20 px rounded checkbox. Completed → indigo fill + white tick.
-  r.setStyle(toggleBtn, "width", "20px")
-  r.setStyle(toggleBtn, "height", "20px")
-  r.setStyle(toggleBtn, "padding", "0")
-  r.setStyle(toggleBtn, "border-radius", "5px")
-  r.setStyle(toggleBtn, "display", "inline-flex")
-  r.setStyle(toggleBtn, "align-items", "center")
-  r.setStyle(toggleBtn, "justify-content", "center")
-  r.setStyle(toggleBtn, "font-size", "12px")
-  r.setStyle(toggleBtn, "font-weight", "700")
-  r.setStyle(toggleBtn, "cursor", "pointer")
-  r.setStyle(toggleBtn, "flex-shrink", "0")
-  if completed:
-    r.setStyle(toggleBtn, "background-color", ColorAccent)
-    r.setStyle(toggleBtn, "border", "1px solid " & ColorAccent)
-    r.setStyle(toggleBtn, "color", ColorWhite)
-  else:
-    r.setStyle(toggleBtn, "background-color", "transparent")
-    r.setStyle(toggleBtn, "border", "1px solid " & ColorCheckBorder)
-    r.setStyle(toggleBtn, "color", "transparent")
-
-  let label = r.childAt(result, 1)
-  r.setStyle(label, "flex", "1")
-  r.setStyle(label, "font-size", "14px")
-  r.setStyle(label, "line-height", "1.4")
-  if completed:
-    r.setStyle(label, "color", ColorTextMuted)
-    r.setStyle(label, "text-decoration", "line-through")
-  else:
-    r.setStyle(label, "color", ColorTextPrimary)
-    r.setStyle(label, "text-decoration", "none")
-
-  let removeBtn = r.childAt(result, 2)
-  # Tertiary affordance — small, muted, no background fill.
-  r.setStyle(removeBtn, "width", "20px")
-  r.setStyle(removeBtn, "height", "20px")
-  r.setStyle(removeBtn, "padding", "0")
-  r.setStyle(removeBtn, "background-color", "transparent")
-  r.setStyle(removeBtn, "border", "0")
-  r.setStyle(removeBtn, "color", ColorTextMuted)
-  r.setStyle(removeBtn, "font-size", "16px")
-  r.setStyle(removeBtn, "line-height", "1")
-  r.setStyle(removeBtn, "cursor", "pointer")
-  r.setStyle(removeBtn, "flex-shrink", "0")
-  r.setStyle(removeBtn, "border-radius", "4px")
 
   r.addEventListener(toggleBtn, "click",
                      makeToggleHandler(vm, taskId))
   r.addEventListener(removeBtn, "click",
                      makeRemoveHandler(vm, taskId))
 
+proc emptyListText(filter: FilterMode): string =
+  case filter
+  of fmAll:       "(no tasks yet)"
+  of fmActive:    "(no active tasks)"
+  of fmCompleted: "(no completed tasks)"
+
 proc placeholderRow(r: LeafRenderer; vm: TaskAppVM): LeafNode =
   ## Placeholder shown when `vm.visibleTasks` is empty. The text reflects
-  ## the current filter via `createRenderEffect`.
-  result = ui(r):
-    li()
-  r.setStyle(result, "font-style", "italic")
-  r.setStyle(result, "color", ColorTextMuted)
-  r.setStyle(result, "padding", "12px 16px")
-  r.setStyle(result, "background-color", ColorSurface)
-  r.setStyle(result, "border", "1px solid " & ColorSurfaceBorder)
-  r.setStyle(result, "border-radius", "8px")
-  r.setStyle(result, "list-style", "none")
-  let row = result
-  let txtNode = r.createTextNode("")
-  r.appendChild(row, txtNode)
-  createRenderEffect proc() =
-    let placeholder =
-      case vm.filter.val
-      of fmAll:       "(no tasks yet)"
-      of fmActive:    "(no active tasks)"
-      of fmCompleted: "(no completed tasks)"
-    r.setTextContent(txtNode, placeholder)
+  ## the current filter (the DSL keeps it in step with `vm.filter`).
+  ui(r):
+    li(font_style = "italic", color = ColorTextMuted,
+       padding = "12px 16px", background_color = ColorSurface,
+       border = "1px solid " & ColorSurfaceBorder, border_radius = "8px",
+       list_style = "none"):
+      text emptyListText(vm.filter.val)
 
 proc taskRows(r: LeafRenderer; vm: TaskAppVM): LeafNode =
   ## The list itself: one row per visible task, or the empty-state row.
@@ -336,16 +263,11 @@ proc taskRows(r: LeafRenderer; vm: TaskAppVM): LeafNode =
   let s = leavesFor(vm)
   var listRef: LeafNode
   result = ui(r):
-    ul(class = "task-list", ref = listRef)
+    ul(class = "task-list", ref = listRef, display = "flex",
+       flex_direction = "column", gap = "8px", padding = "0", margin = "0",
+       list_style = "none")
   s.listNode = listRef
   s.listWidth = 30
-
-  r.setStyle(listRef, "display", "flex")
-  r.setStyle(listRef, "flex-direction", "column")
-  r.setStyle(listRef, "gap", "8px")
-  r.setStyle(listRef, "padding", "0")
-  r.setStyle(listRef, "margin", "0")
-  r.setStyle(listRef, "list-style", "none")
 
   var placeholder: LeafNode = nil
   let listNode = listRef
@@ -367,20 +289,14 @@ proc taskRows(r: LeafRenderer; vm: TaskAppVM): LeafNode =
 proc loadingRows(r: LeafRenderer): LeafNode =
   ## The loading boundary's fallback: three blank rows in the rows' card
   ## chrome, shown until the list arrives.
-  result = ui(r):
-    tdiv(`data-testid` = "task-list-loading", `aria-busy` = "true")
-  r.setStyle(result, "display", "flex")
-  r.setStyle(result, "flex-direction", "column")
-  r.setStyle(result, "gap", "8px")
-  for _ in 0 ..< 3:
-    let row = ui(r):
-      tdiv(class = "task-row-skeleton")
-    r.setStyle(row, "height", "20px")
-    r.setStyle(row, "padding", "12px 16px")
-    r.setStyle(row, "background-color", ColorSurface)
-    r.setStyle(row, "border", "1px solid " & ColorSurfaceBorder)
-    r.setStyle(row, "border-radius", "8px")
-    r.appendChild(result, row)
+  ui(r):
+    tdiv(`data-testid` = "task-list-loading", `aria-busy` = "true",
+         display = "flex", flex_direction = "column", gap = "8px"):
+      for _ in 0 ..< 3:
+        tdiv(class = "task-row-skeleton", height = "20px",
+             padding = "12px 16px", background_color = ColorSurface,
+             border = "1px solid " & ColorSurfaceBorder,
+             border_radius = "8px")
 
 proc loadErrorBox(r: LeafRenderer; vm: TaskAppVM; message: string): LeafNode =
   ## The error boundary's fallback: why the list could not be read, and
@@ -388,42 +304,33 @@ proc loadErrorBox(r: LeafRenderer; vm: TaskAppVM; message: string): LeafNode =
   var retryRef: LeafNode
   let shownMessage = "Could not load the tasks: " & message
   result = ui(r):
-    tdiv(`data-testid` = "load-error", role = "alert"):
+    tdiv(`data-testid` = "load-error", role = "alert", display = "flex",
+         align_items = "center", gap = "12px", padding = "12px 16px",
+         color = ColorDanger, background_color = ColorSurface,
+         border = "1px solid " & ColorSurfaceBorder, border_radius = "8px"):
       span:
         text shownMessage
       button(`data-testid` = "retry", ref = retryRef):
         text "Retry"
-  r.setStyle(result, "display", "flex")
-  r.setStyle(result, "align-items", "center")
-  r.setStyle(result, "gap", "12px")
-  r.setStyle(result, "padding", "12px 16px")
-  r.setStyle(result, "color", ColorDanger)
-  r.setStyle(result, "background-color", ColorSurface)
-  r.setStyle(result, "border", "1px solid " & ColorSurfaceBorder)
-  r.setStyle(result, "border-radius", "8px")
   r.addEventListener(retryRef, "click", proc() = vm.reload())
+
+proc writeErrorText(vm: TaskAppVM): string =
+  let error = vm.lastError.val
+  if error.isSome: "Could not save: " & error.get else: ""
 
 proc writeErrorLine(r: LeafRenderer; vm: TaskAppVM): LeafNode =
   ## The last failed write's message (`lastError`), with Dismiss; hidden
   ## while there is none. The list itself stays as it was.
-  var textRef, dismissRef: LeafNode
+  var dismissRef: LeafNode
   result = ui(r):
-    tdiv(`data-testid` = "write-error", role = "status"):
-      span(ref = textRef)
+    tdiv(`data-testid` = "write-error", role = "status",
+         align_items = "center", gap = "12px", font_size = "13px",
+         color = ColorDanger,
+         display = (if vm.lastError.val.isSome: "flex" else: "none")):
+      span:
+        text writeErrorText(vm)
       button(`data-testid` = "dismiss-write-error", ref = dismissRef):
         text "Dismiss"
-  r.setStyle(result, "align-items", "center")
-  r.setStyle(result, "gap", "12px")
-  r.setStyle(result, "font-size", "13px")
-  r.setStyle(result, "color", ColorDanger)
-  let line = result
-  let txtNode = r.createTextNode("")
-  r.appendChild(textRef, txtNode)
-  createRenderEffect proc() =
-    let error = vm.lastError.val
-    r.setStyle(line, "display", (if error.isSome: "flex" else: "none"))
-    r.setTextContent(txtNode,
-      if error.isSome: "Could not save: " & error.get else: "")
   r.addEventListener(dismissRef, "click", proc() = vm.dismissError())
 
 proc taskList*(r: LeafRenderer; vm: TaskAppVM): LeafNode =
@@ -434,10 +341,8 @@ proc taskList*(r: LeafRenderer; vm: TaskAppVM): LeafNode =
   ## rows themselves (`taskRows`) are built once, so a write's quiet
   ## re-read keeps the same list on screen.
   result = ui(r):
-    tdiv(class = "task-list-area")
-  r.setStyle(result, "display", "flex")
-  r.setStyle(result, "flex-direction", "column")
-  r.setStyle(result, "gap", "8px")
+    tdiv(class = "task-list-area", display = "flex",
+         flex_direction = "column", gap = "8px")
   errorBoundary(r, result,
     proc(): LeafNode =
       let box = ui(r):
@@ -447,32 +352,22 @@ proc taskList*(r: LeafRenderer; vm: TaskAppVM): LeafNode =
         proc(): LeafNode = loadingRows(r))
       box,
     proc(err: ref CatchableError): LeafNode = loadErrorBox(r, vm, err.msg))
+  # After the boundary's content, so the line sits under the list.
   r.appendChild(result, writeErrorLine(r, vm))
 
 proc summaryBar*(r: LeafRenderer; vm: TaskAppVM): LeafNode =
-  ## "N of M remaining" footer. The inner span's text is driven by a
-  ## `createRenderEffect` over `vm.tasks`, so any mutation surfaces here
-  ## without a rebuild. A 1 px top border separates the summary from the
-  ## task list above (carries the cross-renderer "metadata footer"
+  ## "N of M remaining" footer. The inner span's text follows
+  ## `vm.summary` (the DSL keeps it in step), so any mutation surfaces
+  ## here without a rebuild. A 1 px top border separates the summary from
+  ## the task list above (carries the cross-renderer "metadata footer"
   ## convention through to the web target).
   let s = leavesFor(vm)
   var summaryRef: LeafNode
   result = ui(r):
-    footer(class = "task-summary", ref = summaryRef)
+    footer(class = "task-summary", ref = summaryRef, display = "flex",
+           justify_content = "space-between", align_items = "center",
+           font_size = "12px", color = ColorTextMuted, padding_top = "12px",
+           margin_top = "4px", border_top = "1px solid " & ColorSurfaceBorder):
+      span:
+        text vm.summary.val
   s.summaryNode = summaryRef
-
-  r.setStyle(summaryRef, "display", "flex")
-  r.setStyle(summaryRef, "justify-content", "space-between")
-  r.setStyle(summaryRef, "align-items", "center")
-  r.setStyle(summaryRef, "font-size", "12px")
-  r.setStyle(summaryRef, "color", ColorTextMuted)
-  r.setStyle(summaryRef, "padding-top", "12px")
-  r.setStyle(summaryRef, "margin-top", "4px")
-  r.setStyle(summaryRef, "border-top", "1px solid " & ColorSurfaceBorder)
-
-  let row = r.createElement("span")
-  let txtNode = r.createTextNode("")
-  r.appendChild(row, txtNode)
-  r.appendChild(summaryRef, row)
-  createRenderEffect proc() =
-    r.setTextContent(txtNode, vm.summary.val)
