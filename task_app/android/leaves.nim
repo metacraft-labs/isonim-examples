@@ -493,9 +493,7 @@ when defined(android) or defined(mockJni):
     r.setStyle(row, "flex-shrink", "1")
     r.appendChild(summaryNode, row)
     createRenderEffect proc() =
-      let active = vm.activeCount
-      let total = vm.totalCount
-      r.setTextContent(row, $active & " of " & $total & " remaining")
+      r.setTextContent(row, vm.summary.val)
 
     # M-EVP-11: nested vector-symbol leaf. Mirrors the TUI / GPUI /
     # Freya / Cocoa leaves' minimal check-mark annotation so the

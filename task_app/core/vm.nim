@@ -16,6 +16,9 @@
 ## - `filter`, `inputText` — local state, written by `setFilter` and
 ##   `setInputText` (and `inputText` cleared when an added task is saved).
 ##   A View's submit calls `submitDraft`, and shows `inputText`.
+## - `visible`, `activeTotal`, `completedTotal`, `summary` — memos over
+##   `tasks` and `filter` (also read through `visibleTasks`, `activeCount`,
+##   `completedCount`).
 ## - `pendingOps` — how many writes are in flight; `lastError` — the
 ##   message of the last write that failed, `none` once a later write
 ##   succeeds. Both are written in one place, the shared `trackWrite`
@@ -67,6 +70,14 @@ type
       ## Writes in flight. Written only by `trackWrite`.
     lastError*: Signal[Option[string]]
       ## The last failed write's message. Written only by `trackWrite`.
+    visible*: Memo[seq[Task]]
+      ## The tasks the filter shows, in list order.
+    activeTotal*: Memo[int]
+      ## How many tasks are not completed.
+    completedTotal*: Memo[int]
+      ## How many tasks are completed.
+    summary*: Memo[string]
+      ## The list's summary line, "N of M remaining".
 
 # ----------------------------------------------------------------------------
 # Construction
@@ -91,6 +102,24 @@ proc newTaskAppVM*(services: TaskServices; filter = fmAll;
       proc(all: bool): PlatformFuture[seq[Task]] = services.loadTasks(),
       placeholder = some(newSeq[Task]()))
     vm.listState = createMemo(proc(): TaskListState = vm.tasks.loadState)
+    # Derived once per change, however many effects read them; a reader
+    # re-runs only when the derived value itself changes.
+    vm.visible = createMemo(proc(): seq[Task] =
+      let f = vm.filter.val
+      for t in vm.tasks.val:
+        case f
+        of fmAll: result.add t
+        of fmActive:
+          if not t.completed: result.add t
+        of fmCompleted:
+          if t.completed: result.add t)
+    vm.activeTotal = createMemo(proc(): int =
+      for t in vm.tasks.val:
+        if not t.completed: inc result)
+    vm.completedTotal = createMemo(proc(): int =
+      vm.tasks.val.len - vm.activeTotal.val)
+    vm.summary = createMemo(proc(): string =
+      $vm.activeTotal.val & " of " & $vm.tasks.val.len & " remaining")
     vm
 
 proc newTaskAppVM*(): TaskAppVM =
@@ -173,35 +202,15 @@ proc refreshTasks*(vm: TaskAppVM) =
 # ----------------------------------------------------------------------------
 
 proc visibleTasks*(vm: TaskAppVM): seq[Task] =
-  ## The subset of tasks matching the current filter. Reads `tasks` and
-  ## `filter`, so a `createRenderEffect` calling it re-runs when either
-  ## changes.
-  let f = vm.filter.val
-  let ts = vm.tasks.val
-  case f
-  of fmAll: ts
-  of fmActive:
-    var keep: seq[Task] = @[]
-    for t in ts:
-      if not t.completed: keep.add t
-    keep
-  of fmCompleted:
-    var keep: seq[Task] = @[]
-    for t in ts:
-      if t.completed: keep.add t
-    keep
+  ## The subset of tasks matching the current filter (`visible`). A
+  ## `createRenderEffect` calling it re-runs when that subset changes.
+  vm.visible.val
 
 proc activeCount*(vm: TaskAppVM): int =
-  var n = 0
-  for t in vm.tasks.val:
-    if not t.completed: inc n
-  n
+  vm.activeTotal.val
 
 proc completedCount*(vm: TaskAppVM): int =
-  var n = 0
-  for t in vm.tasks.val:
-    if t.completed: inc n
-  n
+  vm.completedTotal.val
 
 proc totalCount*(vm: TaskAppVM): int =
   vm.tasks.val.len

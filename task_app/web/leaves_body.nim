@@ -385,6 +385,4 @@ proc summaryBar*(r: LeafRenderer; vm: TaskAppVM): LeafNode =
   r.appendChild(row, txtNode)
   r.appendChild(summaryRef, row)
   createRenderEffect proc() =
-    let active = vm.activeCount
-    let total = vm.totalCount
-    r.setTextContent(txtNode, $active & " of " & $total & " remaining")
+    r.setTextContent(txtNode, vm.summary.val)

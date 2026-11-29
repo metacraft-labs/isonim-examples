@@ -407,8 +407,6 @@ proc summaryBar*(r: TerminalRenderer; vm: TaskAppVM): TerminalNode =
   r.appendChild(row, txtNode)
   r.appendChild(summaryRef, row)
   createRenderEffect proc() =
-    let active = vm.activeCount
-    let total = vm.totalCount
     # The reactive text node carries the bare summary string. The
     # EX-M2 end-to-end test reads
     # ``s.summaryNode.children[0].children[0].text == "N of M remaining"``
@@ -419,7 +417,7 @@ proc summaryBar*(r: TerminalRenderer; vm: TaskAppVM): TerminalNode =
     # bordered list — see the TUI polish gap notes in
     # ``settings_app/tui/leaves.nim`` for the analogous
     # row-of-mixed-children compositor constraint.
-    r.setTextContent(txtNode, $active & " of " & $total & " remaining")
+    r.setTextContent(txtNode, vm.summary.val)
 
   # M-EVP-11: nested vector-symbol leaf. The visual is intentionally
   # minimal — historically a single stylized check-mark glyph — because

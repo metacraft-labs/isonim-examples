@@ -579,9 +579,7 @@ proc summaryBar*(r: FreyaRenderer; vm: TaskAppVM): FreyaElement =
   r.setStyle(row, "font-size", "12")
   r.appendChild(summaryNode, row)
   createRenderEffect proc() =
-    let active = vm.activeCount
-    let total = vm.totalCount
-    r.setTextContent(row, $active & " of " & $total & " remaining")
+    r.setTextContent(row, vm.summary.val)
 
   # M-EVP-11: nested vector-symbol leaf. Mirrors the TUI / GPUI /
   # Cocoa / Android leaves' minimal check-mark annotation so the

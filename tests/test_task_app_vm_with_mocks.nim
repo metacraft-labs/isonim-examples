@@ -126,6 +126,67 @@ suite "TaskAppVM over injected services":
     check vm.lastError.val == none(string)
     vm.dispose()
 
+  test "a View reading the visible list re-runs only when that list changes":
+    let m = ScriptedTasks()
+    let vm = newTaskAppVM(m.services)
+    let done = @[Task(id: 1, name: "one", completed: true)]
+    m.loads[0].resolve(done); turn()
+    vm.setFilter(fmCompleted)
+    var runs = 0
+    var shown: seq[Task]
+    var disposeProbe: proc()
+    createRoot proc(dispose: proc()) =
+      disposeProbe = dispose
+      createRenderEffect proc() =
+        shown = vm.visibleTasks
+        inc runs
+    check runs == 1
+    check shown == done
+    # A new active task changes the list but not what the filter shows.
+    vm.refreshTasks()
+    m.loads[1].resolve(done & @[Task(id: 2, name: "two")]); turn()
+    check vm.totalCount == 2
+    check runs == 1
+    # Completing it changes what the filter shows: one re-run.
+    vm.refreshTasks()
+    let both = @[Task(id: 1, name: "one", completed: true),
+                 Task(id: 2, name: "two", completed: true)]
+    m.loads[2].resolve(both); turn()
+    check runs == 2
+    check shown == both
+    disposeProbe()
+    vm.dispose()
+
+  test "the summary line follows the list, not the filter":
+    let m = ScriptedTasks()
+    let vm = newTaskAppVM(m.services)
+    check vm.summary.val == "0 of 0 remaining"
+    m.loads[0].resolve(two); turn()
+    check vm.summary.val == "2 of 2 remaining"
+    check vm.activeCount == 2
+    check vm.completedCount == 0
+    var runs = 0
+    var disposeProbe: proc()
+    createRoot proc(dispose: proc()) =
+      disposeProbe = dispose
+      createRenderEffect proc() =
+        discard vm.summary.val
+        inc runs
+    for f in [fmActive, fmCompleted, fmAll]:
+      vm.setFilter(f)
+      check vm.summary.val == "2 of 2 remaining"
+    check runs == 1
+    vm.toggleTask(1)
+    m.saves[0].resolve(Task(id: 1, name: "one", completed: true)); turn()
+    m.loads[1].resolve(@[Task(id: 1, name: "one", completed: true),
+                         Task(id: 2, name: "two")]); turn()
+    check vm.summary.val == "1 of 2 remaining"
+    check vm.activeCount == 1
+    check vm.completedCount == 1
+    check runs == 2
+    disposeProbe()
+    vm.dispose()
+
   test "a read replaced by a newer one never shows its late answer":
     let m = ScriptedTasks()
     let vm = newTaskAppVM(m.services)

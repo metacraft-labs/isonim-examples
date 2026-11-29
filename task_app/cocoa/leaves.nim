@@ -558,9 +558,7 @@ when defined(macosx):
     r.setStyle(row, "color", "#ecedf3")
     r.appendChild(summaryNode, row)
     createRenderEffect proc() =
-      let active = vm.activeCount
-      let total = vm.totalCount
-      r.setTextContent(row, $active & " of " & $total & " remaining")
+      r.setTextContent(row, vm.summary.val)
 
     # M-EVP-11: nested vector-symbol leaf. Mirrors the TUI / GPUI /
     # Freya / Android leaves' minimal check-mark annotation so the
