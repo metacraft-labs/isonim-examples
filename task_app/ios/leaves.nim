@@ -96,6 +96,12 @@ when defined(macosx):
   proc makeAddTaskHandler(vm: TaskAppVM): proc() =
     result = proc() = vm.submitDraft()
 
+  proc makeInputChangeHandler(r: UIKitRenderer; vm: TaskAppVM;
+                              inp: UIKitElement): proc() =
+    ## Keep the ViewModel's draft equal to what the user typed: the field's
+    ## `input` event runs on every edit (UIKit's editing-changed event).
+    result = proc() = vm.setInputText(r.textContent(inp))
+
   proc makeFilterClickHandler(vm: TaskAppVM; fm: FilterMode): proc() =
     result = proc() = vm.setFilter(fm)
 
@@ -137,9 +143,11 @@ when defined(macosx):
     app
 
   proc taskInput*(r: UIKitRenderer; vm: TaskAppVM): UIKitElement =
-    ## Text input + add button. The input's `value` attribute mirrors
-    ## `vm.inputText` reactively. The add button's click handler reads
-    ## `vm.inputText.val` and pushes the task.
+    ## Text input + add button. Every edit of the input writes the typed
+    ## text to `vm.inputText` (its `input` event), and the input's `value`
+    ## attribute mirrors `vm.inputText` back, so it empties once the
+    ## ViewModel saves the task and clears the draft. The add button's
+    ## click handler submits the draft.
     let s = leavesFor(vm)
     let wrapper = r.createElement("div")
     r.setAttribute(wrapper, "class", "task-input")
@@ -168,6 +176,7 @@ when defined(macosx):
     let inpRef = inp
     createRenderEffect proc() =
       r.setAttribute(inpRef, "value", vm.inputText.val)
+    r.addEventListener(inp, "input", makeInputChangeHandler(r, vm, inp))
 
     let addBtn = r.createElement("button")
     r.setAttribute(addBtn, "type", "submit")
