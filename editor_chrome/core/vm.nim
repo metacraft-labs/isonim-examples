@@ -7,6 +7,11 @@
 ## the injected services and async values the settings demo uses are
 ## unnecessary here.
 ##
+## It is a ``ViewModel`` made with ``withViewModel``: its signals, and
+## whatever reads them under it, belong to its own reactive root, which
+## ``dispose`` releases (and which an owner it is created under releases
+## with itself). The editor's preview disposes of it when a story is left.
+##
 ## The setter procs *clamp* / *reject* inputs the same way
 ## ``SettingsVM`` does — out-of-range numbers clamp, unknown iconSet
 ## ids are rejected. This keeps the schema-driven property panel's
@@ -14,18 +19,18 @@
 ## value from a previous story selection.
 
 import isonim/core/signals
+import isonim/viewmodel
 
 import ./types
 
-export types, signals
+export types, signals, viewmodel
 
 type
-  ChromeIconsReactiveVM* = ref object
+  ChromeIconsReactiveVM* = ref object of ViewModel
     ## The reactive surface — one ``Signal`` per schema field. The
-    ## per-platform leaves subscribe to these signals via
-    ## ``createRenderEffect`` so a programmatic mutation (e.g. the
-    ## editor's property-panel write) propagates to the rendered tree
-    ## without a re-mount.
+    ## shared view (``renderChromeIconsView``) reads them once, when it
+    ## builds the tree; the editor shows each editor state as a fresh
+    ## mount over that state's own ViewModel.
     iconSetId*: Signal[string]
     chatCount*: Signal[int]
     activeIndex*: Signal[int]
@@ -46,11 +51,14 @@ proc createChromeIconsVM*(schema: ChromeIconsSchema =
   var active = schema.activeIndex
   if active < 0: active = 0
   if active >= count: active = count - 1
-  ChromeIconsReactiveVM(
-    iconSetId: createSignal[string](safeIcon),
-    chatCount: createSignal[int](count),
-    activeIndex: createSignal[int](active),
-    showStatus: createSignal[bool](schema.showStatus))
+  let showStatus = schema.showStatus
+  withViewModel proc(dispose: proc()): ChromeIconsReactiveVM =
+    ChromeIconsReactiveVM(
+      iconSetId: createSignal[string](safeIcon),
+      chatCount: createSignal[int](count),
+      activeIndex: createSignal[int](active),
+      showStatus: createSignal[bool](showStatus),
+      disposeProc: dispose)
 
 proc setIconSet*(vm: ChromeIconsReactiveVM; id: string): bool
               {.discardable.} =

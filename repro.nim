@@ -315,6 +315,7 @@ const testStems: seq[string] = @[
   "test_task_leaf_trees",
   "test_settings_leaf_trees",
   "test_chrome_icons_leaf_trees",
+  "test_chrome_icons_vm",
   "test_task_measure_readiness",
   "test_task_android_view_root",
   "test_async_perf_demo",
