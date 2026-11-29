@@ -3,85 +3,96 @@
 Canonical home for [IsoNim](https://github.com/metacraft-labs/isonim)
 showcase applications. Each demo lives once here as a layered set of
 modules and is consumed by every platform-specific renderer (TUI, web,
-GPUI, Freya, Cocoa, Android) without duplicated business logic.
+GPUI, Freya, Cocoa, Android, iOS) without duplicated business logic.
 
 ## What this repo is
 
-`isonim-examples` is the single canonical home for IsoNim demo apps
-(the `task_app` showcase plus future demos that exercise the
-cross-renderer surface). Renderer repositories such as `isonim-tui`,
-`isonim-tui-serve`, `isonim-gpui`, `isonim-freya`, `isonim-cocoa` and
-`isonim-android` consume this repo as a path-based dependency and
-provide only the per-platform Layer 1 leaves and Layer 4 composition
-roots — they never re-implement the demo's view-model or its view
+`isonim-examples` is the single canonical home for IsoNim demo apps:
+
+- `task_app/`: a task list (add, complete, filter, clear completed);
+- `settings_app/`: a settings screen over a catalog of groups and items;
+- `conversation_app/`: a conversation list beside a transcript, with a
+  streamed reply; the reference for ViewModels over injected services;
+- `editor_chrome/`: a small preview-only showcase of the editor's chrome
+  icons.
+
+`editor/` configures an IsoNim Editor instance over these demos, with one
+launcher per native backend (`editor/backends/`). `services/` holds what
+the demo apps share (see below). Renderer repositories such as
+`isonim-tui`, `isonim-tui-serve`, `isonim-gpui`, `isonim-freya`,
+`isonim-cocoa` and `isonim-android` consume this repo as a path-based
+dependency; they never re-implement a demo's ViewModel or its View
 template.
 
 ## Layered-demo architecture
 
-Every demo follows the four-layer split documented in
-`isonim-specs/isonim-cross-platform-architecture.md`.
-Within this repo, the layers are organised on disk so that the shared
-slices live under `<demo>/core/` and the per-platform slices live under
-`<demo>/<platform>/`:
+Every demo is split into four layers, so that one ViewModel and one View
+template drive every renderer. The shared slices live under
+`<demo>/core/` and the per-platform slices under `<demo>/<platform>/`:
 
 ```text
 <demo>/
   core/
-    vm.nim               # Layer 3 - ViewModel (state, commands, derived signals)
-    views.nim            # Layer 2 - composable view template (DSL idiom)
-  tui/
-    leaves.nim           # Layer 1 - TUI-specific leaf widgets
-    main.nim             # Layer 4 - composition root for the TUI host
-  web/
-    leaves.nim           # Layer 1 - HTML/DOM leaf widgets
-    main.nim             # Layer 4 - composition root for the web host
-  gpui/                  # (future) Layer 1 + 4 for GPUI
-  freya/                 # (future) Layer 1 + 4 for Freya
-  cocoa/                 # (future) Layer 1 + 4 for Cocoa
-  android/               # (future) Layer 1 + 4 for Android
+    services.nim         # the service interface the ViewModel calls
+    real_service.nim     # the product's service logic over a store
+    standin.nim          # the editor's one stand-in, parametric
+    network_services.nim # the services behind a simulated connection
+    vm.nim               # Layer 3 - ViewModel (state, commands, derived values)
+    views.nim            # Layer 2 - View template, generic over the renderer
+  <platform>/            # tui, web, gpui, freya, cocoa, android, ios
+    leaves.nim           # Layer 1 - the platform's leaf widgets
+  main_<platform>.nim    # Layer 4 - the platform's composition root
+  editor_states.nim      # each editor story: stand-in parameters + profile
+  measure_readiness.nim  # readiness marks per editor state, as JSON
 ```
 
-- **Layer 3 (ViewModel) is shared.** The `core/vm.nim` module owns all
-  state, commands, and derived signals. It depends only on the IsoNim
-  reactive core — never on a renderer.
-- **Layer 2 (view template) is shared.** The `core/views.nim` module
-  expresses the demo's structure with the DSL idiom (single `ui()`
-  block, slot-based composition); it parametrises over a `Leaves`
-  bundle so it can be rendered by any platform.
+- **Layer 3 (ViewModel) is shared.** `core/vm.nim` owns all state,
+  commands and derived values. It depends only on the IsoNim reactive core
+  and on the services it is given, never on a renderer.
+- **Layer 2 (View template) is shared.** It expresses the demo's
+  structure once and is parametrised over a bundle of leaves, so any
+  platform can render it. The settings app keeps its group and item
+  components in `settings_app/components/`, and a shell per platform.
 - **Layer 1 (leaves) is per-platform.** Each `<demo>/<platform>/leaves.nim`
   satisfies the leaf bundle protocol against the renderer it targets.
 - **Layer 4 (composition root) is per-platform.** Each
-  `<demo>/<platform>/main.nim` wires the shared VM + view template to
-  the platform leaves and runs the host loop.
+  `<demo>/main_<platform>.nim` builds the ViewModel over the real service
+  and a store, wires it to the View template and the platform's leaves,
+  and runs the host loop.
 
-This split is the contract that keeps demo behaviour in lock-step
-across every renderer that ships in the IsoNim render-stream effort.
+This split keeps a demo's behaviour the same on every renderer; the
+cross-renderer parity tests (`tests/test_vm_parity_across_renderers.nim`,
+`tests/test_settings_parity_across_renderers.nim`) check it.
 
-## Status (EX-M0 - scaffold only)
+## Status
 
-This is the foundational milestone. The repo currently ships only the
-repo-requirements scaffold (flake, Justfile, CI, license, AGENTS.md,
-.gitignore, .envrc, nimble manifest) plus a single
-`tests/test_repo_requirements_skeleton.nim` smoke test that asserts
-the scaffold is in place.
-
-EX-M1 migrates the `task_app` shared core (`vm.nim`, `views.nim`)
-from `isonim-tui/examples/task_app/core/` into this repo. EX-M2
-migrates the TUI and web leaves. EX-M3..M6 add the GPUI, Freya,
-Cocoa, and Android leaves.
+- The task and settings apps run on the TUI, web, GPUI and Freya
+  renderers on Linux, and on Cocoa, Android and iOS on their hosts (GPUI
+  and Freya need the renderers' Rust shims built).
+- The conversation app runs in the editor's web preview and in the
+  headless tests; it has no native entry points.
+- Each app's ViewModel reads and writes through injected services with
+  async values, records readiness marks, and is shown in the editor
+  through editor states over its stand-in.
+- The task list and the settings show loading and failure in the web and
+  editor Views; the native leaves do not show them yet. The conversation
+  app draws its own skeleton rows while it loads.
 
 ## Commands
 
 ```sh
-just build           # placeholder (no demo binaries until EX-M1+)
-just test            # run the smoke test suite
+just build           # build every test binary
+just test            # the orc matrix, the async-perf matrix and the JS tests
+just test-all        # every memory-manager / threads leg, and the JS tests
 just lint            # nim check + nixfmt --check + markdownlint
 just format          # nimpretty + nixfmt
-just bench           # placeholder until cross-renderer benches land
+just build-backends  # the editor's per-backend launchers (Linux)
+just editor-serve    # build the editor and serve it on port 8091
 ```
 
 The matrix recipes (`test-arc`, `test-orc`, `test-refc`,
-`test-threads-off`) exercise the charter mm x mode x threads grid.
+`test-threads-off`) exercise the mm x mode x threads grid over every
+top-level `tests/test_*.nim`.
 
 `just test-js` compiles the tests written for the JS target with
 `nim js -d:nodejs` and runs them under Node through
@@ -89,17 +100,40 @@ The matrix recipes (`test-arc`, `test-orc`, `test-refc`,
 (the `js-tests` variable in the Justfile), because the other tests are
 synchronous C tests. `just test` and `just test-all` both run it.
 
+`just test-browser-task`, `just test-browser-settings` and
+`just test-browser-conversation` drive each app's editor stories in a
+headless browser.
+
 ## Project structure
 
 ```text
-tests/
-  test_repo_requirements_skeleton.nim   # asserts scaffold compliance
-.github/workflows/ci.yml                # lint + test + charter matrix
-flake.nix                               # nix devShell + checks
-Justfile                                # build/test/lint/format
-isonim_examples.nimble                  # single source of truth for version
-AGENTS.md                               # this file (README.md is a symlink to it)
+task_app/ settings_app/ conversation_app/ editor_chrome/   # the demos
+services/                       # what the demo apps share
+editor/                         # the IsoNim Editor over the demos
+editor/backends/                # one launcher per native backend
+briefs/ campaigns/              # design-review briefs and campaigns
+tools/                          # editor server and screenshot scripts
+tests/                          # Nim tests; tests/browser/ (Playwright)
+.github/workflows/              # lint + test + matrix
+flake.nix                       # nix devShell + checks
+Justfile                        # build/test/lint/format
+repro.nim                       # reprobuild package (test edges)
+isonim_examples.nimble          # single source of truth for version
+AGENTS.md                       # this file (README.md is a symlink to it)
 ```
+
+What `services/` holds:
+
+- `tracked_writes.nim`: writes that run side by side, with the count in
+  flight (`pendingOps`) and the last failure (`lastError`);
+- `load_state.nim`: where a screen's data is (`loading`, `refreshing`,
+  `ready`, `failed`), derived from its async value;
+- `answers.nim`: already-settled futures for services that answer from
+  memory;
+- `demo_network.nim`: the connection the demo apps assume by default;
+- `readiness_runs.nim`: what the readiness measurement commands share;
+- `view_root.nim`: the reactive root of a View a native host builds, and
+  builds again, without leaking the previous build.
 
 ## Coding conventions
 
@@ -114,22 +148,21 @@ AGENTS.md                               # this file (README.md is a symlink to i
 
 ## Try the editor
 
-EX-M14 ships an IsoNim Editor instance configured with the two demo
-apps. Build the per-backend launcher binaries, build the editor JS
-bundle, and serve it on port 8091 (port 8090 is reserved for the
-upstream `isonim` wanderlust editor):
+The repository configures an IsoNim Editor instance with the demo apps.
+Build the per-backend launcher binaries, build the editor JS bundle, and
+serve it on port 8091 (port 8090 is left to the upstream `isonim`
+editor). From the dev shell:
 
 ```sh
-direnv exec ~/metacraft/isonim-examples just build-backends
-direnv exec ~/metacraft/isonim-examples just editor-build
-direnv exec ~/metacraft/isonim-examples just editor-serve
+just build-backends
+just editor-build
+just editor-serve
 ```
 
 The editor renders a combined catalog (Foundations / Components /
-Patterns / Pages / Flows for both `task_app` and `settings_app`),
-plus the M57 edge-strip chrome: the left-edge strip exposes the
-Web / TUI / GPUI / Freya / Cocoa / Android backends (Cocoa and
-Android surface as unavailable on Linux per the spec), and the
+Patterns / Pages / Flows for the demo apps), plus the edge-strip chrome:
+the left-edge strip exposes the Web / TUI / GPUI / Freya / Cocoa / Android
+backends (Cocoa and Android surface as unavailable on Linux), and the
 right-edge strip exposes the View / Comment / Edit mode toggle.
 
 Per-backend dispatch convention: one launcher per Linux backend
@@ -159,15 +192,14 @@ What this means in practice:
   band (teal for GPUI, purple for Freya) so the canvas hashes stay
   pairwise distinct even when the two tree layouts converge.
 
-EX-M15: the Freya backend now dispatches `--demo=tasks|settings`
-end-to-end. `--demo=settings` mounts `settings_app/main_freya.nim`,
-a vertically stacked card layout where every group renders as its
-own `<div class="settings-card">` with the inner shared group
-section showing all of its items simultaneously. This makes the
-Freya chrome visibly distinct from the TUI accordion (one expanded
-section), the web sidebar+pane (only the active group's items), and
-the GPUI two-column grid (only the active group's items in the right
-column). Cocoa / Android remain visibly disabled on Linux per spec.
+The Freya launcher dispatches `--demo=tasks|settings`. `--demo=settings`
+mounts `settings_app/main_freya.nim`, a vertically stacked card layout
+where every group renders as its own `<div class="settings-card">` with the
+inner shared group section showing all of its items simultaneously. This
+makes the Freya chrome visibly distinct from the TUI accordion (one
+expanded section), the web sidebar+pane (only the active group's items),
+and the GPUI two-column grid (only the active group's items in the right
+column). Cocoa / Android remain visibly disabled on Linux.
 
 ## ViewModels over injected services: the conversation app
 
@@ -372,8 +404,14 @@ settings_app/editor_states.nim  # each settings story: stand-in params + profile
 - The app's entry points (`settings_app/main_*.nim`) run the real service
   over a store holding the catalog's defaults, `newSettingsVM(store,
   catalog)`; the stand-in is the editor's.
-- No settings View shows the loading or error state yet; `valuesState`,
-  `loading`, `pendingOps` and `lastError` are there for one.
+- Until the values first answer, the catalog's defaults are provisional
+  (`vm.values.provisional`): the web and editor View dims the items and
+  disables their controls, so nothing is sent from a default the user has
+  not seen confirmed. A failed load shows "Could not load the settings"
+  with Retry; a failed quiet re-read, once values are shown, shows "Could
+  not refresh the settings" and keeps them editable; a failed save shows
+  its message (`lastError`) with Dismiss. There is no loading boundary:
+  the defaults are the screen's content while it loads.
 - Tests: `tests/test_settings_vm_with_mocks.nim` (a recording mock),
   `tests/test_settings_app_async_vm.nim` and
   `tests/test_settings_vm_round_trip.nim` (the real service behind the
@@ -422,11 +460,12 @@ Its allow-list names each exception with the reason; today that is the
 count of writes in flight that `services/tracked_writes.nim` keeps for the
 task and settings ViewModels (`pendingOps`).
 
-## Specs
+## Repository conventions
 
-- The architecture is governed by
-  [`isonim-specs/isonim-cross-platform-architecture.md`](../isonim-specs/isonim-cross-platform-architecture.md).
-- Per-milestone progress is tracked in
-  [`isonim-specs/isonim-render-stream.status.org`](../isonim-specs/isonim-render-stream.status.org).
-- Repo-level conformance is governed by
-  [`metacraft-specs/policies/repo-requirements.md`](../metacraft-specs/policies/repo-requirements.md).
+The repository follows the organisation's repository layout: a Nix flake
+with the dev shell and checks, a Justfile with `build`, `test`, `lint` and
+`format` recipes, CI that runs lint and the test matrix, a license, this
+`AGENTS.md` (with `README.md` a symlink to it), and a nimble manifest that
+is the single source of truth for the version.
+`tests/test_repo_requirements_skeleton.nim` checks that these are in
+place.

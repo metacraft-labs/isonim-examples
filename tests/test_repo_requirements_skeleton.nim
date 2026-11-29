@@ -59,16 +59,39 @@ suite "repo-requirements skeleton":
   test "isonim_examples.nimble exists at repo root":
     check fileExists(repoPath("isonim_examples.nimble"))
 
-  test "AGENTS.md documents the layered-demo forward pointer":
+  test "AGENTS.md explains the layered demos and links no private spec":
     let agents = readFile(repoPath("AGENTS.md"))
-    # Must explain the four-layer split that frames every later
-    # milestone (EX-M1+).
+    # Must explain the four-layer split every demo follows.
     check agents.contains("Layer 3")
     check agents.contains("Layer 2")
     check agents.contains("Layer 1")
     check agents.contains("Layer 4")
     check agents.contains("ViewModel")
     check agents.contains("core/")
-    # Cross-links into the canonical specs.
-    check agents.contains("isonim-cross-platform-architecture")
-    check agents.contains("isonim-render-stream.status")
+    # A public repository explains its architecture in place. Every
+    # relative link resolves inside this checkout, so none points into a
+    # sibling repository that a reader outside the organisation may not
+    # be able to open; web links are left to review.
+    var links = 0
+    var at = agents.find("](")
+    while at >= 0:
+      let close = agents.find(')', at + 2)
+      check close > at
+      if close < 0: break
+      let target = agents[at + 2 ..< close].split('#')[0]
+      inc links
+      checkpoint "link target: " & target
+      if not (target.startsWith("https://") or target.startsWith("http://") or
+          target.len == 0):
+        check not target.startsWith("/")
+        check not target.startsWith("~")
+        check not isAbsolute(target)
+        check not normalizedPath(target).startsWith("..")
+        check fileExists(repoPath(target)) or dirExists(repoPath(target))
+      at = agents.find("](", close)
+    check links > 0
+    # Nor does the text name a file in a specification or planning
+    # repository, linked or not (`<name>-specs/...`, `<name>-pm/...`).
+    for suffix in ["-specs/", "-pm/"]:
+      checkpoint suffix
+      check not agents.contains(suffix)
