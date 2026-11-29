@@ -412,17 +412,13 @@ when defined(macosx):
     r.setStyle(summaryNode, "background-color", surfaceCard)
     r.setStyle(summaryNode, "border-radius", "10")
     r.setStyle(summaryNode, "height", "36")
-    # Round-7: pin `flex-shrink: 0` so the parent column never crushes
-    # the footer to 0 height under cross-axis stretch. Round-6 capture
-    # showed the footer missing from the streamed frame even though it
-    # was in the tree — most likely Yoga shrunk it under the column's
-    # default `flex-shrink: 1`. Belt-and-braces: also pin a width so
-    # the layout-engine never reports the summary as 0-wide (which
-    # would cause `applyLayout`'s `if layout.width > 0` guard in the
-    # iOS composition root to skip the `setFrame:` push and leave the
-    # UIView at its default zero frame — invisible).
+    # Pin `flex-shrink: 0` so the parent column never crushes the footer
+    # to 0 height: under the column's default `flex-shrink: 1` Yoga
+    # shrank it and the footer went missing from the streamed frame. No
+    # width: like the input row and the list, the footer takes the app
+    # shell's width by the column's cross-axis stretch, so it follows
+    # the width the mount lays the app out in.
     r.setStyle(summaryNode, "flex-shrink", "0")
-    r.setStyle(summaryNode, "width", "366")  # 390 - 12*2 outer padding
     s.summaryNode = summaryNode
 
     let row = r.createElement("span")
