@@ -1922,13 +1922,12 @@ async function ensureIosStreamAppRunning(demoSlug = "task") {
     ?? "688D4B24-9EDF-51E3-B343-F351DE814897";
   const bundleId =
     process.env.ISONIM_IOS_BUNDLE_ID ?? "com.metacraft.isonim.cocoa.stream";
-  // M-EVP-14 iOS demo wiring. The Stream app's
-  // FrameStreamingViewController dispatches between three Nim entry
+  // iOS demo wiring. The Stream app's
+  // FrameStreamingViewController dispatches between two Nim entry
   // points based on the `ISONIM_DEMO` environment variable:
   //
-  //   - `task`     → `isonim_task_start` (seeded TaskAppVM demo)
   //   - `settings` → `isonim_settings_start` (SettingsVM demo)
-  //   - anything else → legacy `isonim_start` (Branded scene fallback)
+  //   - anything else → `isonim_task_start` (seeded TaskAppVM demo)
   //
   // We always terminate any pre-existing instance so the env var
   // dispatch is honoured on every launch (otherwise iOS would
