@@ -116,10 +116,11 @@ type
     process: Process
     port: int
 
-proc launch(): Launcher =
+proc launch(extraArgs: seq[string] = @[]): Launcher =
   let bin = resolveLauncherBinary()
   let port = pickPort()
-  let args = @["--demo=tasks", "--port", $port, "--fps", "60"]
+  let args = @["--demo=tasks", "--port", $port, "--fps", "60"] &
+    extraArgs
   let p = startProcess(bin, args = args,
                        options = {poStdErrToStdOut, poUsePath})
   if not waitForListen(port, deadlineMs = 4000):
@@ -204,7 +205,7 @@ suite "EX-M23b / RS-M11b: Freya launcher element-tree":
     when defined(windows):
       skip()
     else:
-      let l = launch()
+      let l = launch(@["--max-frames", $(IdleFrameCount + 1)])
       defer: l.stop()
       proc flow(): Future[tuple[initialManifests, postManifests,
                                 framesObserved: int]] {.async.} =
@@ -213,11 +214,13 @@ suite "EX-M23b / RS-M11b: Freya launcher element-tree":
         var manifestsBeforeFirstFrame = 0
         var manifestsAfterFirstFrame = 0
         var framesObserved = 0
-        let start = epochTime()
-        while framesObserved < IdleFrameCount and
-            (epochTime() - start) < 5.0:
+        # The launcher closes the stream after IdleFrameCount + 1 frames
+        # (`--max-frames`), so the frames are counted to its end instead of
+        # within a window of wall-clock time; a launcher that kept sending
+        # is stopped one frame past the limit.
+        while framesObserved <= IdleFrameCount + 1:
           let payload = await recvOnePacket(sock, dec)
-          if payload.len == 0: continue
+          if payload.len == 0: break  # the launcher closed the stream
           case payload[0]
           of 'M':
             let meta = decodeMeta(stringToBytes(payload))
@@ -235,6 +238,7 @@ suite "EX-M23b / RS-M11b: Freya launcher element-tree":
                 framesObserved: framesObserved)
       let r = waitFor flow()
       check r.framesObserved >= IdleFrameCount
+      check r.framesObserved == IdleFrameCount + 1  # then the stream ended
       check r.initialManifests == 1
       check r.postManifests == 0
 
