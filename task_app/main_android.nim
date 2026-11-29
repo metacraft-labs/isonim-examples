@@ -96,6 +96,7 @@ when defined(android) or defined(mockJni):
       # so a Kotlin host shell can be lifted from the legacy
       # `NimBridge.kt` pattern with only the JNI-prefix swapped.
       import isonim_android/command_buffer as cmdbuf
+      import services/view_root
       import isonim_android/callbacks
       import isonim_android/capture as androidCapture
       import isonim_render_serve/adapters/android_adapter
@@ -140,6 +141,9 @@ when defined(android) or defined(mockJni):
       const jniPrefix = "Java_com_metacraft_isonim_examples_TaskAppBridge_"
 
       var appVm {.global.}: TaskAppVM
+      var appView {.global.}: ViewRoot
+        ## The root of the View built last (`services/view_root`). The
+        ## ViewModel is built outside it, so it outlives every rebuild.
 
       template cmdLen(): JInt = JInt(cmdbuf.commandBuffer.len)
       template cmd(i: JInt): cmdbuf.UICommand = cmdbuf.commandBuffer[i]
@@ -159,8 +163,15 @@ when defined(android) or defined(mockJni):
         cmdbuf.nextHandle = 1
         resetCallbacks()
         resetAndroidLeaves()
+        # A first build starts over: the previous View stops observing
+        # first, then the previous ViewModel is disposed.
+        if appView.isNil: appView = newViewRoot()
+        appView.dispose()
+        if not appVm.isNil: appVm.dispose()
         appVm = newInboxTaskVM()
-        discard runTaskApp(appVm)
+        let vm = appVm
+        appView.mount proc() =
+          discard runTaskApp(vm)
         cmdLen()
 
       proc rebuildTaskAppUI(env: JNIEnvPtr; cls: JClass): JInt
@@ -177,7 +188,13 @@ when defined(android) or defined(mockJni):
         resetAndroidLeaves()
         if appVm.isNil:
           appVm = newInboxTaskVM()
-        discard runTaskApp(appVm)
+        if appView.isNil: appView = newViewRoot()
+        # `mount` disposes of the previous build's root first, so its
+        # effects stop observing the ViewModel and writing into the reset
+        # command buffer; the ViewModel itself is kept.
+        let vm = appVm
+        appView.mount proc() =
+          discard runTaskApp(vm)
         cmdLen()
 
       proc getCommandCount(env: JNIEnvPtr; cls: JClass): JInt

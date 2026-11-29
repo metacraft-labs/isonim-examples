@@ -293,10 +293,14 @@ task_app/editor_states.nim  # each task story: stand-in params + profile
   story by putting it over that state's stand-in (its tasks, failing
   operations and network profile), opening its filter and draft and reading
   the list again (`editor/backends/story_dispatch_demo.nim`).
+- On Android, rebuilding the screen disposes of the previous View's root
+  (`services/view_root.nim`, shared with the settings app) while the
+  ViewModel is kept.
 - Tests: `tests/test_task_app_vm_with_mocks.nim` (a recording mock whose
   answers the test settles in any order), `tests/test_task_app_async_vm.nim`
   and `tests/test_vm_round_trip.nim` (the real service behind the network
-  simulator), `tests/test_task_app_editor_states.nim` (every state).
+  simulator), `tests/test_task_app_editor_states.nim` (every state),
+  `tests/test_task_android_view_root.nim`.
 
 ## The settings app over the same practice
 
@@ -339,7 +343,7 @@ settings_app/editor_states.nim  # each settings story: stand-in params + profile
   ViewModel over that state's stand-in and opening its group, so
   "ToggleItem / On" shows the toggle on.
 - On Android, rebuilding the screen disposes of the previous View's root
-  (`settings_app/android/view_root.nim`) while the ViewModel is kept.
+  (`services/view_root.nim`) while the ViewModel is kept.
 - No settings View shows the loading or error state yet; `valuesState`,
   `loading`, `pendingOps` and `lastError` are there for one.
 - Tests: `tests/test_settings_vm_with_mocks.nim` (a recording mock),

@@ -311,6 +311,7 @@ const testStems: seq[string] = @[
   "test_task_app_async_vm",
   "test_task_app_vm_with_mocks",
   "test_task_app_editor_states",
+  "test_task_android_view_root",
   "test_async_perf_demo",
   "test_demo_services",
   "test_repo_requirements_skeleton",
