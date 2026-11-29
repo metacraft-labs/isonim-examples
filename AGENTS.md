@@ -283,6 +283,10 @@ task_app/editor_states.nim  # each task story: stand-in params + profile
   app (`services/tracked_writes.nim`), from each write's outcome; it is not
   an action from `isonim/services/actions`, because an action runs its
   calls one at a time per lane and tells only whether it is busy.
+- Readiness marks (`vm.readiness`, prefix `task:`): element `tasks`, marked
+  `tasks:first` and `tasks` together when the list's one answer arrives.
+  A load starts at construction and on `reload` (Retry); the quiet
+  re-reads after writes are not loads.
 - Each task story in the editor (the pages, and the TaskInput / FilterBar /
   TaskList / SummaryBar component stories) is an editor state:
   `editor/task_mount.nim` mounts the live View, or the story's one
@@ -332,6 +336,10 @@ settings_app/editor_states.nim  # each settings story: stand-in params + profile
 - Writes (`setToggle`, `setNumber`, `setChoice`, `resetDefaults`) run side
   by side through the same `services/tracked_writes.nim` helper as the task
   app's.
+- Readiness marks (`vm.readiness`, prefix `settings:`): element `values`,
+  marked `values:first` and `values` together when the values answer; the
+  catalog's defaults shown before are a placeholder and mark nothing. A
+  load starts at construction and on `reload` (Retry).
 - Each settings story (the pages, and the Group / ToggleItem / ChoiceItem /
   NumberItem component stories) is an editor state: the stand-in with the
   values that differ from the defaults, its failing operations and a

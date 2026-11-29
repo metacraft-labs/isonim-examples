@@ -83,6 +83,105 @@ suite "settings editor states":
       ctx.uninstall()
     check took[0] < took[1]
 
+  test "readiness: the values are marked complete when their answer arrives":
+    # The catalog's defaults shown meanwhile are a placeholder, not real
+    # data: only the answer is marked, first and complete at once, one
+    # response after the load began (latency, the seeded jitter draw, the
+    # payload's transfer).
+    for state in settingsEditorStates():
+      checkpoint state.group & " / " & state.name
+      let ctx = newFakeAsyncContext()
+      ctx.install()
+      let vm = newSettingsVMFor(state)
+      check vm.readiness.loads == 1
+      check vm.readiness.marks.val.len == 0
+      discard ctx.stepUntil(30_000, proc(): bool =
+        vm.valuesState.val != SettingsLoadState.loading)
+      if state.expected == SettingsLoadState.ready:
+        let expected = newNetworkSimulator(state.profile, 1).
+          responseDelayMs(state.stored.wireSize)
+        check vm.readiness.completeAt("values") == expected
+        check vm.readiness.firstAt("values") == expected
+        check vm.readiness.marks.val.len == 2
+      else:
+        check not vm.readiness.has("values")
+        check not vm.readiness.has("values:first")
+      vm.dispose()
+      ctx.uninstall()
+
+  test "readiness: a slower connection marks the values later":
+    proc completeAt(name: string): int64 =
+      var state: SettingsEditorState
+      doAssert findSettingsEditorState(SettingsPagesGroup, name, state)
+      let ctx = newFakeAsyncContext()
+      ctx.install()
+      defer: ctx.uninstall()
+      let vm = newSettingsVMFor(state)
+      discard ctx.stepUntil(30_000, proc(): bool =
+        vm.valuesState.val == SettingsLoadState.ready)
+      result = vm.readiness.completeAt("values")
+      vm.dispose()
+    let instant = completeAt("Preferences")
+    let fourG = completeAt("Save fails (4G)")
+    let slow = completeAt("Customised (slow 3G)")
+    check instant == 0
+    check instant < fourG
+    check fourG < slow
+
+  test "readiness: a write's quiet re-read is not a new load":
+    var state: SettingsEditorState
+    check findSettingsEditorState(SettingsPagesGroup, "Customised (slow 3G)",
+                                  state)
+    let ctx = newFakeAsyncContext()
+    ctx.install()
+    defer: ctx.uninstall()
+    let vm = newSettingsVMFor(state)
+    proc settled(): bool = vm.pendingOps.val == 0 and not vm.loading
+    discard ctx.stepUntil(30_000, settled)
+    let first = vm.readiness.completeAt("values")
+    check first >= Slow3GNetwork.latencyMs
+    check vm.setToggle("appearance.dark_mode", false)
+    discard ctx.stepUntil(30_000, settled)
+    check vm.readiness.loads == 1
+    check vm.readiness.completeAt("values") == first
+    vm.dispose()
+
+  test "readiness: reload starts a new load and marks it again":
+    var state: SettingsEditorState
+    check findSettingsEditorState(SettingsPagesGroup, "Save fails (4G)", state)
+    let ctx = newFakeAsyncContext()
+    ctx.install()
+    defer: ctx.uninstall()
+    let vm = newSettingsVMFor(state)
+    discard ctx.stepUntil(5000, proc(): bool = not vm.loading)
+    check vm.readiness.has("values")
+    vm.reload()
+    check vm.readiness.loads == 2
+    check vm.readiness.marks.val.len == 0
+    check vm.valuesState.val == SettingsLoadState.refreshing
+    let took = ctx.stepUntil(5000, proc(): bool = not vm.loading)
+    check vm.valuesState.val == SettingsLoadState.ready
+    check vm.readiness.completeAt("values") == took
+    check took >= FourGNetwork.latencyMs
+    vm.dispose()
+
+  test "readiness: Retry after a failed load reads the values again":
+    var state: SettingsEditorState
+    check findSettingsEditorState(SettingsPagesGroup, "Load fails (4G)", state)
+    let ctx = newFakeAsyncContext()
+    ctx.install()
+    defer: ctx.uninstall()
+    let vm = newSettingsVMFor(state)
+    discard ctx.stepUntil(5000, proc(): bool = not vm.loading)
+    check vm.valuesState.val == SettingsLoadState.failed
+    vm.reload()
+    check vm.loading
+    check vm.readiness.loads == 2
+    discard ctx.stepUntil(5000, proc(): bool = not vm.loading)
+    check vm.valuesState.val == SettingsLoadState.failed
+    check vm.readiness.marks.val.len == 0
+    vm.dispose()
+
   test "every control works in a state, over the stand-in's own store":
     var state: SettingsEditorState
     check findSettingsEditorState(SettingsPagesGroup, "Preferences", state)

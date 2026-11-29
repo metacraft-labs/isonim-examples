@@ -23,6 +23,11 @@
 ##   message of the last write that failed, `none` once a later write
 ##   succeeds. Both are written in one place, the shared `trackWrite`
 ##   (`services/tracked_writes`) that `write` below calls.
+## - `readiness` — readiness marks (`isonim/services/readiness`) of each
+##   load: `tasks:first` and `tasks`, in milliseconds since the load
+##   began. The list arrives in one answer, so both are marked together.
+##   A load starts at construction and on `reload`; the quiet re-reads
+##   after writes are not loads and mark nothing new.
 ##
 ## Writes (`addTask`, `toggleTask`, `removeTask`, `clearCompleted`) call
 ## the service and, once it has answered, read the list again quietly: the
@@ -41,14 +46,14 @@ import std/strutils
 
 import isonim/viewmodel
 import isonim/core/[signals, computation, batch]
-import isonim/services/async_value
+import isonim/services/[async_value, readiness]
 import services/[tracked_writes, load_state]
 
 import task_app/core/services
 import task_app/core/standin
 
 export services, standin, options, viewmodel, signals, computation,
-  async_value, load_state
+  async_value, load_state, readiness
 
 type
   FilterMode* {.pure.} = enum
@@ -78,6 +83,8 @@ type
       ## How many tasks are completed.
     summary*: Memo[string]
       ## The list's summary line, "N of M remaining".
+    readiness*: ReadinessMarks
+      ## Element "tasks", one load at construction and per `reload`.
 
 # ----------------------------------------------------------------------------
 # Construction
@@ -95,12 +102,16 @@ proc newTaskAppVM*(services: TaskServices; filter = fmAll;
       inputText: createSignal(draft),
       pendingOps: createSignal(0),
       lastError: createSignal(none(string)),
+      readiness: newReadinessMarks("task:"),
       disposeProc: dispose)
+    # The first load starts with the read below.
+    vm.readiness.beginLoad()
     # The list has no parameter: one question, asked again by `refresh`.
     vm.tasks = createAsync(
       proc(): bool = true,
       proc(all: bool): PlatformFuture[seq[Task]] = services.loadTasks(),
-      placeholder = some(newSeq[Task]()))
+      placeholder = some(newSeq[Task]()),
+      marks = vm.readiness, element = "tasks")
     vm.listState = createMemo(proc(): TaskListState = vm.tasks.loadState)
     # Derived once per change, however many effects read them; a reader
     # re-runs only when the derived value itself changes.
@@ -195,6 +206,12 @@ proc setInputText*(vm: TaskAppVM; text: string) =
 proc refreshTasks*(vm: TaskAppVM) =
   ## Read the list again, quietly: the current list stays shown until the
   ## new one arrives.
+  vm.tasks.refresh()
+
+proc reload*(vm: TaskAppVM) =
+  ## Load the list again as a new load (a View's Retry): the readiness
+  ## marks start over, and the list shown, if any, stays until the answer.
+  vm.readiness.beginLoad()
   vm.tasks.refresh()
 
 # ----------------------------------------------------------------------------

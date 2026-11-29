@@ -66,6 +66,109 @@ suite "task editor states":
       ctx.uninstall()
     check took[0] < took[1]
 
+  test "readiness: the list is marked complete when its one answer arrives":
+    # One answer is first content and completion at once, one response
+    # after the load began: the profile's latency, its jitter (the same
+    # seeded draw the state's simulator makes) and the payload's transfer.
+    for state in taskEditorStates():
+      checkpoint state.group & " / " & state.name
+      let ctx = newFakeAsyncContext()
+      ctx.install()
+      let vm = newTaskVMFor(state)
+      check vm.readiness.loads == 1
+      check vm.readiness.marks.val.len == 0
+      discard ctx.stepUntil(30_000, proc(): bool =
+        vm.listState.val != TaskListState.loading)
+      if state.expected == TaskListState.ready:
+        let payload = fixtureStore(state.params.tasks).tasks.wireSize
+        let expected = newNetworkSimulator(state.profile, 1).
+          responseDelayMs(payload)
+        check vm.readiness.completeAt("tasks") == expected
+        check vm.readiness.firstAt("tasks") == expected
+        check vm.readiness.marks.val.len == 2
+      else:
+        # A load that fails shows no real data: nothing is marked.
+        check not vm.readiness.has("tasks")
+        check not vm.readiness.has("tasks:first")
+      vm.dispose()
+      ctx.uninstall()
+
+  test "readiness: a slower connection marks the list later":
+    proc completeAt(name: string): int64 =
+      var state: TaskEditorState
+      doAssert findTaskEditorState(TaskPagesGroup, name, state)
+      let ctx = newFakeAsyncContext()
+      ctx.install()
+      defer: ctx.uninstall()
+      let vm = newTaskVMFor(state)
+      discard ctx.stepUntil(30_000, proc(): bool =
+        vm.listState.val == TaskListState.ready)
+      result = vm.readiness.completeAt("tasks")
+      vm.dispose()
+    # The same inbox under instant, 4G and slow-3G connections.
+    let instant = completeAt("Inbox")
+    let fourG = completeAt("Save fails (4G)")
+    let slow = completeAt("Inbox (slow 3G)")
+    check instant == 0
+    check instant < fourG
+    check fourG < slow
+
+  test "readiness: a write's quiet re-read is not a new load":
+    var state: TaskEditorState
+    check findTaskEditorState(TaskPagesGroup, "Empty (4G)", state)
+    let ctx = newFakeAsyncContext()
+    ctx.install()
+    defer: ctx.uninstall()
+    let vm = newTaskVMFor(state)
+    proc settled(): bool = vm.pendingOps.val == 0 and not vm.loading
+    discard ctx.stepUntil(5000, settled)
+    let first = vm.readiness.completeAt("tasks")
+    check first >= FourGNetwork.latencyMs
+    vm.addTask("Water the plants")
+    discard ctx.stepUntil(5000, settled)
+    check vm.totalCount == 1
+    check vm.readiness.loads == 1
+    check vm.readiness.completeAt("tasks") == first
+    vm.dispose()
+
+  test "readiness: reload starts a new load and marks it again":
+    var state: TaskEditorState
+    check findTaskEditorState(TaskPagesGroup, "Empty (4G)", state)
+    let ctx = newFakeAsyncContext()
+    ctx.install()
+    defer: ctx.uninstall()
+    let vm = newTaskVMFor(state)
+    discard ctx.stepUntil(5000, proc(): bool = not vm.loading)
+    check vm.readiness.has("tasks")
+    vm.reload()
+    # The previous load's marks are gone; the list stays shown meanwhile.
+    check vm.readiness.loads == 2
+    check vm.readiness.marks.val.len == 0
+    check vm.listState.val == TaskListState.refreshing
+    let took = ctx.stepUntil(5000, proc(): bool = not vm.loading)
+    check vm.listState.val == TaskListState.ready
+    check vm.readiness.completeAt("tasks") == took
+    check took >= FourGNetwork.latencyMs
+    vm.dispose()
+
+  test "readiness: Retry after a failed load reads the list again":
+    var state: TaskEditorState
+    check findTaskEditorState(TaskPagesGroup, "Load fails (4G)", state)
+    let ctx = newFakeAsyncContext()
+    ctx.install()
+    defer: ctx.uninstall()
+    let vm = newTaskVMFor(state)
+    discard ctx.stepUntil(5000, proc(): bool = not vm.loading)
+    check vm.listState.val == TaskListState.failed
+    vm.reload()
+    check vm.loading
+    check vm.readiness.loads == 2
+    discard ctx.stepUntil(5000, proc(): bool = not vm.loading)
+    # The stand-in still fails the read: still nothing marked.
+    check vm.listState.val == TaskListState.failed
+    check vm.readiness.marks.val.len == 0
+    vm.dispose()
+
   test "every control works in a state, over the stand-in's own store":
     var state: TaskEditorState
     check findTaskEditorState(TaskPagesGroup, "Inbox", state)

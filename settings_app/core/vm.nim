@@ -23,6 +23,11 @@
 ##   message of the last write that failed, `none` once a later write
 ##   succeeds. Both are written in one place, the shared `trackWrite`
 ##   (`services/tracked_writes`).
+## - `readiness` — readiness marks (`isonim/services/readiness`) of each
+##   load: `values:first` and `values`, in milliseconds since the load
+##   began, when the values answer (the catalog's defaults shown before
+##   are a placeholder and mark nothing). A load starts at construction
+##   and on `reload`; the quiet re-reads after writes are not loads.
 ##
 ## Per-item value accessors (`toggleValue`, `numberValue`, `choiceValue`)
 ## are tracked reads of `values`, so a leaf that reads one in a
@@ -53,7 +58,7 @@ import std/tables
 
 import isonim/viewmodel
 import isonim/core/[signals, computation]
-import isonim/services/async_value
+import isonim/services/[async_value, readiness]
 import services/[tracked_writes, load_state]
 
 import ./types
@@ -61,7 +66,7 @@ import ./services
 import ./standin
 
 export types, services, standin, options, viewmodel, signals, computation,
-  async_value, load_state
+  async_value, load_state, readiness
 
 type
   SettingsLoadState* = LoadState
@@ -80,6 +85,8 @@ type
       ## Writes in flight. Written only by `trackWrite`.
     lastError*: Signal[Option[string]]
       ## The last failed write's message. Written only by `trackWrite`.
+    readiness*: ReadinessMarks
+      ## Element "values", one load at construction and per `reload`.
 
 # ----------------------------------------------------------------------------
 # Construction
@@ -105,13 +112,17 @@ proc newSettingsVM*(services: SettingsServices; catalog: SettingsCatalog;
       activeGroupId: createSignal(firstGroup),
       pendingOps: createSignal(0),
       lastError: createSignal(none(string)),
+      readiness: newReadinessMarks("settings:"),
       disposeProc: dispose)
+    # The first load starts with the read below.
+    vm.readiness.beginLoad()
     # The values have no parameter: one question, asked again by `refresh`.
     vm.values = createAsync(
       proc(): bool = true,
       proc(all: bool): PlatformFuture[SettingsValues] =
         services.loadSettings(),
-      placeholder = some(catalog.defaultValues))
+      placeholder = some(catalog.defaultValues),
+      marks = vm.readiness, element = "values")
     vm.valuesState = createMemo(proc(): SettingsLoadState =
       vm.values.loadState)
     vm
@@ -246,6 +257,12 @@ proc resetDefaults*(vm: SettingsVM) =
 proc refreshSnapshot*(vm: SettingsVM) =
   ## Read the values again, quietly: the values shown stay shown until the
   ## new ones arrive.
+  vm.values.refresh()
+
+proc reload*(vm: SettingsVM) =
+  ## Load the values again as a new load (a View's Retry): the readiness
+  ## marks start over, and the values shown stay until the answer.
+  vm.readiness.beginLoad()
   vm.values.refresh()
 
 # ----------------------------------------------------------------------------
