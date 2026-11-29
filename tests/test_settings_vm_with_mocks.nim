@@ -99,6 +99,37 @@ suite "SettingsVM over injected services":
     check vm.pendingOps.val == 2
     vm.dispose()
 
+  test "typed number text is parsed, refused or clamped by the ViewModel":
+    let m = ScriptedSettings()
+    let vm = newSettingsVM(m.services, catalog)
+    m.loads[0].resolve(withDark(false)); turn()
+    let before = m.calls.len
+    # Not integers: nothing is sent.
+    for text in ["", "  ", "abc", "1x", "+", "-", "1.5",
+                 "99999999999999999999999"]:
+      check not vm.submitNumberText("appearance.font_size", text)
+    # An integer for an item that is not a number: nothing is sent.
+    check not vm.submitNumberText("appearance.dark_mode", "12")
+    check not vm.submitNumberText("appearance.nope", "12")
+    check m.calls.len == before
+    # Above the maximum: clamped, sent once.
+    check vm.submitNumberText("appearance.font_size", " 99 ")
+    check m.calls.len == before + 1
+    check m.calls[^1] == "save appearance.font_size 32"
+    # A sign is accepted; below the minimum clamps to it.
+    check vm.submitNumberText("appearance.font_size", "+18")
+    check m.calls[^1] == "save appearance.font_size 18"
+    check vm.submitNumberText("appearance.font_size", "-3")
+    check m.calls[^1] == "save appearance.font_size 10"
+    check m.calls.len == before + 3
+    vm.dispose()
+
+  test "a number field accepts only an integer in the making":
+    for text in ["", "7", "-", "+", "-12", "+0", "0042"]:
+      check isNumberDraft(text) == (text notin ["-", "+"])
+    for text in ["a", "1a", "1 ", " 1", "--1", "1-", "1.0"]:
+      check not isNumberDraft(text)
+
   test "the defaults show until the first answer":
     let m = ScriptedSettings()
     let vm = newSettingsVM(m.services, catalog, activeGroup = "notifications")

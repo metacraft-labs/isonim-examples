@@ -165,17 +165,6 @@ proc toggleLeaf*(r: FreyaRenderer; vmRef: SettingsVM;
 # Number leaf
 # ----------------------------------------------------------------------------
 
-proc isIntegerString(s: string): bool =
-  if s.len == 0: return false
-  var i = 0
-  if s[0] == '-' or s[0] == '+':
-    if s.len == 1: return false
-    i = 1
-  while i < s.len:
-    if s[i] notin {'0' .. '9'}: return false
-    inc i
-  true
-
 proc numberLeaf*(r: FreyaRenderer; vmRef: SettingsVM; itemId: string;
                  minValue, maxValue, stepValue: int;
                  suffix: string): FreyaElement =
@@ -230,21 +219,10 @@ proc numberLeaf*(r: FreyaRenderer; vmRef: SettingsVM; itemId: string;
     else:
       r.setTextContent(valueRef, $value)
 
-  let lo = minValue
-  let hi = maxValue
   r.addEventListener(inputNode, "click", proc() =
-    let raw = getAttribute(inputNode, "data-value").strip()
-    if not isIntegerString(raw):
-      return
-    var parsed: int
-    try:
-      parsed = parseInt(raw)
-    except ValueError:
-      return
-    var clamped = parsed
-    if clamped < lo: clamped = lo
-    if clamped > hi: clamped = hi
-    discard captured.setNumber(id, clamped))
+    # The ViewModel parses, refuses non-integers and clamps.
+    discard captured.submitNumberText(id,
+      getAttribute(inputNode, "data-value")))
   r.appendChild(host, inputNode)
 
   if suffix.len > 0:

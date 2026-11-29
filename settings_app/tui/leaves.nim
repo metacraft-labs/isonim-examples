@@ -161,22 +161,11 @@ proc toggleLeaf*(r: TerminalRenderer; vmRef: SettingsVM;
 # Number leaf — Input widget with reactive VM subscription
 # ----------------------------------------------------------------------------
 
-proc isIntegerString(s: string): bool =
-  if s.len == 0: return true        # treat empty as "still typing"
-  var i = 0
-  if s[0] == '-' or s[0] == '+':
-    if s.len == 1: return false
-    i = 1
-  while i < s.len:
-    if s[i] notin {'0' .. '9'}: return false
-    inc i
-  true
-
 proc numberLeaf*(r: TerminalRenderer; vmRef: SettingsVM; itemId: string;
                  minValue, maxValue, stepValue: int;
                  suffix: string): TerminalNode =
   ## Real `Input` widget restricted to integers. The widget submits on
-  ## `Enter`; we parse + clamp + dispatch through `vmRef.setNumber`. A
+  ## `Enter`; `vmRef.submitNumberText` parses, clamps and saves it. A
   ## `createRenderEffect` over `vmRef.numberValue(itemId)` keeps the
   ## widget's value in sync with the VM.
   ##
@@ -221,25 +210,16 @@ proc numberLeaf*(r: TerminalRenderer; vmRef: SettingsVM; itemId: string;
   createRenderEffect proc() =
     r.setTextContent(stepperText, stepperGlyph(captured.numberValue(id)))
 
-  let lo = minValue
-  let hi = maxValue
+  # The ViewModel parses, refuses non-integers and clamps.
   let submitHandler = proc(submittedValue: string) =
-    var parsed: int
-    try:
-      parsed = parseInt(submittedValue.strip())
-    except ValueError:
-      return
-    var clamped = parsed
-    if clamped < lo: clamped = lo
-    if clamped > hi: clamped = hi
-    discard captured.setNumber(id, clamped)
+    discard captured.submitNumberText(id, submittedValue)
 
   let input = newInput(r,
     value = $initialValue,
     placeholder = "",
     width = defaultInputWidth,
     border = bsRound,
-    validator = isIntegerString,
+    validator = isNumberDraft,
     onSubmit = submitHandler)
   r.appendChild(host, input.node)
 

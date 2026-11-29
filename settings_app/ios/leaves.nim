@@ -142,17 +142,6 @@ when defined(macosx):
   # Number leaf — `[-] value [+]` stepper composed of UIButtons + UILabel
   # ----------------------------------------------------------------------------
 
-  proc isIntegerString(s: string): bool =
-    if s.len == 0: return false
-    var i = 0
-    if s[0] == '-' or s[0] == '+':
-      if s.len == 1: return false
-      i = 1
-    while i < s.len:
-      if s[i] notin {'0' .. '9'}: return false
-      inc i
-    true
-
   proc numberLeaf*(r: UIKitRenderer; vmRef: SettingsVM; itemId: string;
                    minValue, maxValue, stepValue: int;
                    suffix: string): UIKitElement =
@@ -267,18 +256,9 @@ when defined(macosx):
       rCaptured.setTextContent(valueLabel, $value)
 
     r.addEventListener(inputNode, "click", proc() =
-      let raw = rCaptured.getAttribute(inputNode, "data-value").strip()
-      if not isIntegerString(raw):
-        return
-      var parsed: int
-      try:
-        parsed = parseInt(raw)
-      except ValueError:
-        return
-      var clamped = parsed
-      if clamped < lo: clamped = lo
-      if clamped > hi: clamped = hi
-      discard captured.setNumber(id, clamped))
+      # The ViewModel parses, refuses non-integers and clamps.
+      discard captured.submitNumberText(id,
+        rCaptured.getAttribute(inputNode, "data-value")))
 
     r.addEventListener(decBtn, "click", proc() =
       let cur = captured.numberValue(id)

@@ -38,6 +38,8 @@
 ##
 ## Validation:
 ##   * Number writes are *clamped* to the item's range before being sent.
+##     Typed text goes through `submitNumberText`, which refuses anything
+##     but an integer.
 ##   * Choice writes are *rejected* when the value is not one of the item's
 ##     options — the action returns `false` and nothing is sent.
 ##   * Unknown item ids, or an id of another kind, return `false` and send
@@ -46,6 +48,7 @@
 import std/algorithm
 import std/json
 import std/options
+import std/strutils
 import std/tables
 
 import isonim/viewmodel
@@ -184,6 +187,36 @@ proc setNumber*(vm: SettingsVM; itemId: string; value: int): bool
   if clamped > item.numberMax: clamped = item.numberMax
   vm.write(itemId, %clamped)
   true
+
+proc isNumberDraft*(text: string): bool =
+  ## Whether `text`, typed so far into a number field, is an integer in
+  ## the making: empty, or decimal digits after an optional `+` or `-`. A
+  ## field's validator, run on every keystroke.
+  if text.len == 0: return true
+  var i = 0
+  if text[0] in {'-', '+'}:
+    if text.len == 1: return false
+    i = 1
+  while i < text.len:
+    if text[i] notin Digits: return false
+    inc i
+  true
+
+proc submitNumberText*(vm: SettingsVM; itemId: string; text: string): bool
+                     {.discardable.} =
+  ## Save the number typed into a field as `text`, without its surrounding
+  ## whitespace, clamped like `setNumber`. Returns `false` and sends
+  ## nothing when `text` is not an integer (empty, a sign alone, another
+  ## character, too large for an `int`) or `itemId` is not a number item.
+  let raw = text.strip()
+  if raw.len == 0 or not isNumberDraft(raw):
+    return false
+  var parsed: int
+  try:
+    parsed = parseInt(raw)
+  except ValueError:
+    return false
+  vm.setNumber(itemId, parsed)
 
 proc setChoice*(vm: SettingsVM; itemId: string; value: string): bool
               {.discardable.} =
