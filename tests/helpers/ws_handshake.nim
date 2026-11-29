@@ -1,0 +1,46 @@
+## tests/helpers/ws_handshake.nim — the WebSocket opening handshake of the
+## launcher tests' hand-rolled client.
+##
+## A launcher's bridge writes the `101 Switching Protocols` response and,
+## straight after it, its first packets (the `hello` M packet, then the
+## first element-tree manifest). On loopback, and nearly always on a
+## loaded host, those bytes reach the client in the same read as the end
+## of the response. A handshake that reads in large chunks until it has
+## seen `\r\n\r\n` and then drops the buffer loses them: the `hello` or the
+## manifest goes missing, or the client's frame decoder starts in the
+## middle of a frame and reads payload bytes as a frame header.
+##
+## `handshake` therefore reads the response one byte at a time and stops
+## right after the header terminator, so every byte of the frame stream
+## stays in the socket for the caller's frame decoder. The response is a
+## few hundred bytes, read once per connection.
+##
+## The opening handshake is RFC 6455 §4.1 (the client's request) and
+## §4.2.2 (the server's response):
+## https://www.rfc-editor.org/rfc/rfc6455#section-4
+
+import std/[asyncdispatch, asyncnet, base64, nativesockets, strutils]
+
+const HeaderTerminator = "\r\n\r\n"
+
+proc handshake*(s: AsyncSocket; host: string; port: int) {.async.} =
+  ## Send the upgrade request on the connected socket `s` and read the
+  ## server's response header, up to and including its terminator and not
+  ## one byte further; fails unless the response is `101`.
+  let key = encode("0123456789abcdef0123")
+  let req = "GET / HTTP/1.1\r\n" &
+            "Host: " & host & ":" & $port & "\r\n" &
+            "Upgrade: websocket\r\n" &
+            "Connection: Upgrade\r\n" &
+            "Sec-WebSocket-Key: " & key & "\r\n" &
+            "Sec-WebSocket-Version: 13\r\n\r\n"
+  await s.send(req)
+  let fd = AsyncFD(getFd(s))
+  var resp = ""
+  var b = newString(1)
+  while not resp.endsWith(HeaderTerminator):
+    let n = await asyncdispatch.recvInto(fd, addr b[0], 1)
+    if n <= 0: break  # the server closed before the header ended
+    resp.add b[0]
+  doAssert resp.startsWith("HTTP/1.1 101") and
+    resp.endsWith(HeaderTerminator), "handshake failed: " & resp

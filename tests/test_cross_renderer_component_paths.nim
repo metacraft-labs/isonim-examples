@@ -33,10 +33,12 @@
 ## launcher compile the same Nim composition root); it is internal
 ## to the launcher, NOT a test fixture.
 
-import std/[asyncdispatch, asyncnet, base64, json, nativesockets, net,
+import std/[asyncdispatch, asyncnet, json, nativesockets, net,
             os, osproc, random, sets, strutils, times, unittest]
 
 import isonim_render_serve
+
+import ./helpers/ws_handshake
 import isonim_tui_serve/packet as tui_packet
 
 const ManifestDeadlineMs = 1500
@@ -51,24 +53,6 @@ proc recvSome(fd: AsyncFD; size: int): Future[string] {.async.} =
   if n <= 0: return ""
   buf.setLen(n)
   result = buf
-
-proc handshake(s: AsyncSocket; host: string; port: int) {.async.} =
-  let key = encode("0123456789abcdef0123")
-  let req = "GET / HTTP/1.1\r\n" &
-            "Host: " & host & ":" & $port & "\r\n" &
-            "Upgrade: websocket\r\n" &
-            "Connection: Upgrade\r\n" &
-            "Sec-WebSocket-Key: " & key & "\r\n" &
-            "Sec-WebSocket-Version: 13\r\n\r\n"
-  await s.send(req)
-  let fd = AsyncFD(getFd(s))
-  var resp = ""
-  while not resp.contains("\r\n\r\n"):
-    let chunk = await recvSome(fd, 4096)
-    if chunk.len == 0: break
-    resp.add(chunk)
-  doAssert resp.startsWith("HTTP/1.1 101"),
-    "handshake failed: " & resp
 
 proc connectWs(port: int): Future[AsyncSocket] {.async.} =
   let sock = newAsyncSocket()
