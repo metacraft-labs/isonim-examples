@@ -101,6 +101,10 @@ import settings_app/core/demo_catalog
 
 import ./helpers/async_drive
 
+const MinLatencyMs = 30
+  ## The demo connection's shortest answer (`newAsyncDriver`'s default
+  ## `latencyMin`), passed explicitly where a test relies on it.
+
 suite "EX-M18: Fake-time async test patterns":
 
   test "100 mixed ops complete in well under 100 ms wall-clock":
@@ -109,11 +113,30 @@ suite "EX-M18: Fake-time async test patterns":
     ## under 100 ms by short-circuiting the sleep primitive while every
     ## other path (signal propagation, list state transitions,
     ## error handling) runs through the real reactive graph.
-    let drv = newAsyncDriver(seed = 42)
+    let drv = newAsyncDriver(seed = 42, latencyMin = MinLatencyMs)
     defer: drv.shutdown()
     let vm = newTaskAppVM(drv.taskServices)
     drv.flush()                          # initial load
     check vm.listState.val == TaskListState.ready
+
+    # Fake time must not mean no latency: after each operation the clock
+    # is moved to one millisecond short of the connection's minimum
+    # latency, everything due by then is run (a few turns of the event
+    # loop, so an answer and the re-read it starts would both finish),
+    # and the operation must still be in flight there. The wall-clock
+    # bound below then measures operations that each waited their
+    # simulated latency, not operations that answered at once.
+    var issued = 0
+    var delayed = 0
+    proc settleAfter() =
+      inc issued
+      drainPlatformCallbacks()
+      drv.ctx.advance(MinLatencyMs - 1)
+      for _ in 0 ..< 4:
+        drv.ctx.runPending()
+        drainPlatformCallbacks()
+      if vm.pendingOps.val > 0 or vm.loading: inc delayed
+      drv.flush()
 
     let started = epochTime()
 
@@ -123,7 +146,7 @@ suite "EX-M18: Fake-time async test patterns":
     # batch would burn 3-5 seconds of wall-clock.
     for i in 1 .. 30:
       vm.addTask("task-" & $i)
-      drv.flush()
+      settleAfter()
 
     # Snapshot the visible-ids set so we can toggle / delete against
     # real task ids rather than re-reading `visibleTasks` on every iter
@@ -134,17 +157,17 @@ suite "EX-M18: Fake-time async test patterns":
     for i in 0 ..< 30:
       let idx = i mod liveIds.len
       vm.toggleTask(liveIds[idx])
-      drv.flush()
+      settleAfter()
 
     for i in 0 ..< 20:
       # Re-read on every iter so we always delete an actually-live id.
       if vm.visibleTasks.len > 0:
         vm.removeTask(vm.visibleTasks[0].id)
-        drv.flush()
+        settleAfter()
 
     for _ in 1 .. 20:
       vm.tasks.refresh()
-      drv.flush()
+      settleAfter()
 
     let elapsed = epochTime() - started
     # Emit the elapsed time so the verification log captures it across
@@ -154,6 +177,8 @@ suite "EX-M18: Fake-time async test patterns":
     check elapsed < 0.100               # < 100 ms wall-clock for 100 sim ops
     check vm.lastError.val.isNone        # no spurious errors
     check vm.pendingOps.val == 0         # all settled
+    check issued == 100                  # 30 + 30 + 20 + 20
+    check delayed == issued              # each one waited its latency
 
   test "fake-time deterministic — same seed produces same outcomes":
     ## Two drivers with the same seed and the same scripted sequence
