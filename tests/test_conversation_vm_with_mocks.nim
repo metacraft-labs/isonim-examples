@@ -15,8 +15,9 @@
 ## increments already on the wire when the ViewModel stopped wanting them:
 ## the ViewModel must not show them however the producer behaves.
 
-import std/[strutils, unittest]
+import std/[sequtils, strutils, unittest]
 
+import isonim/core/owner
 import isonim/services/deferred
 import conversation_app/core/vm
 import ./helpers/conversation_drive
@@ -320,3 +321,207 @@ suite "ConversationVM over mocks":
       var texts: seq[string]
       for msg in vm.transcript.val: texts.add msg.text
       check texts == @["hello", "hi", "first", "second", "New answer"]
+
+# ---------------------------------------------------------------------------
+# The user's prompt is shown before the service has recorded it. It is taken
+# back if the reply fails, and kept after a stop until the transcript read
+# again holds it, or for a bounded time. Each test records every frame a View
+# would see, so that "in the same frame" and "never twice" are checked over
+# the whole sequence, not only at the end.
+# ---------------------------------------------------------------------------
+
+type Frames = ref object
+  shown: seq[string]   ## "<reply phase>|<transcript texts>|<draft>" per frame
+  stop: proc()
+
+proc texts(msgs: seq[Message]): string =
+  var parts: seq[string]
+  for m in msgs: parts.add m.text
+  parts.join(",")
+
+proc record(vm: ConversationVM): Frames =
+  ## A View effect over the reply phase, the transcript and the draft.
+  let f = Frames()
+  createRoot proc(dispose: proc()) =
+    f.stop = dispose
+    createEffect proc() =
+      f.shown.add $vm.replyPhase.val & "|" & texts(vm.transcript.val) & "|" &
+        vm.draft.val
+  f
+
+proc firstWith(f: Frames; prefix: string): string =
+  for s in f.shown:
+    if s.startsWith(prefix): return s
+  ""
+
+proc neverTwice(f: Frames; text: string): bool =
+  ## No frame shows a message with `text` more than once.
+  for s in f.shown:
+    let msgs = s.split('|')[1]
+    if msgs.split(',').countIt(it == text) > 1: return false
+  true
+
+suite "ConversationVM: the prompt shown before the service records it":
+  test "the prompt shows in the frame that sends it":
+    withFakeTime:
+      let m = MockServices()
+      let vm = newConversationVM(m.services)
+      m.initial[0].resolve(screen(1, 20))
+      ctx.step(1)
+      let f = vm.record()
+      vm.setDraft("ask")
+      vm.send()
+      check f.shown[^1] == "waiting|hello,hi,ask|"
+      check vm.conversations.val[0].messageCount == 3
+      check vm.conversations.val[0].preview == "ask"
+      f.stop()
+
+  test "a failed reply takes the prompt back in the frame of the error and restores the draft":
+    withFakeTime:
+      let m = MockServices()
+      let vm = newConversationVM(m.services)
+      m.initial[0].resolve(screen(1, 20))
+      ctx.step(1)
+      let f = vm.record()
+      vm.setDraft("ask")
+      vm.send()
+      m.replies[0].emit("Hal")
+      m.replies[0].fail("connection reset")
+      # The first frame that shows the error no longer shows the prompt, and
+      # the prompt's text is back in the empty draft.
+      check f.firstWith("failed") == "failed|hello,hi|ask"
+      check vm.replyText.val == "Hal"
+      check vm.conversations.val[0].messageCount == 2
+      check vm.canSend.val
+      f.stop()
+
+  test "a failed reply keeps a draft typed meanwhile":
+    withFakeTime:
+      let m = MockServices()
+      let vm = newConversationVM(m.services)
+      m.initial[0].resolve(screen(1, 20))
+      ctx.step(1)
+      let f = vm.record()
+      vm.setDraft("ask")
+      vm.send()
+      vm.setDraft("next")
+      m.replies[0].fail("connection reset")
+      check f.firstWith("failed") == "failed|hello,hi|next"
+      f.stop()
+
+  test "a stopped reply keeps the prompt, and the transcript read again confirms it":
+    withFakeTime:
+      let m = MockServices()
+      let vm = newConversationVM(m.services)
+      m.initial[0].resolve(screen(1, 20))
+      ctx.step(1)
+      let f = vm.record()
+      vm.setDraft("ask")
+      vm.send()
+      m.replies[0].emit("Part")
+      vm.cancelReply()
+      check f.shown[^1] == "idle|hello,hi,ask|"
+      # The transcript is read again, quietly: the prompt stays shown.
+      check m.calls[^1] == "transcript c0"
+      check not vm.transcriptLoading.val
+      require m.transcripts.len == 1
+      ctx.step(100)
+      m.transcripts[^1].resolve(@[
+        Message(id: 1, role: Role.user, text: "hello"),
+        Message(id: 2, role: Role.assistant, text: "hi"),
+        Message(id: 3, role: Role.user, text: "ask")])
+      ctx.step(1)
+      check texts(vm.transcript.val) == "hello,hi,ask"
+      check vm.transcript.val[^1].id == 3
+      # Confirmed: the prompt is the service's now, so no timeout removes
+      # it.
+      ctx.step(20_000)
+      check texts(vm.transcript.val) == "hello,hi,ask"
+      check f.neverTwice("ask")
+      f.stop()
+
+  test "a stopped reply's prompt the service did not record goes after the timeout":
+    withFakeTime:
+      let m = MockServices()
+      let vm = newConversationVM(m.services)
+      m.initial[0].resolve(screen(1, 20))
+      ctx.step(1)
+      let f = vm.record()
+      vm.setDraft("ask")
+      vm.send()
+      vm.cancelReply()
+      check m.calls[^1] == "transcript c0"
+      require m.transcripts.len == 1
+      m.transcripts[^1].resolve(@[
+        Message(id: 1, role: Role.user, text: "hello"),
+        Message(id: 2, role: Role.assistant, text: "hi")])
+      ctx.step(9_999)
+      check texts(vm.transcript.val) == "hello,hi,ask"
+      ctx.step(1)
+      check texts(vm.transcript.val) == "hello,hi"
+      check f.shown[^1] == "idle|hello,hi|"
+      check vm.conversations.val[0].messageCount == 2
+      f.stop()
+
+  test "a completed reply shows the prompt and the reply once each":
+    withFakeTime:
+      let m = MockServices()
+      let vm = newConversationVM(m.services)
+      m.initial[0].resolve(screen(1, 20))
+      ctx.step(1)
+      let f = vm.record()
+      vm.setDraft("ask")
+      vm.send()
+      m.replies[0].emit("ans")
+      m.replies[0].emit("wer")
+      m.replies[0].finish()
+      check f.shown[^1] == "idle|hello,hi,ask,answer|"
+      check f.neverTwice("ask")
+      check f.neverTwice("answer")
+      # The prompt and the reply are now one local fact: nothing expires.
+      ctx.step(20_000)
+      check texts(vm.transcript.val) == "hello,hi,ask,answer"
+      check f.shown[^1] == "idle|hello,hi,ask,answer|"
+      check vm.conversations.val[0].messageCount == 4
+      f.stop()
+
+  test "a transcript read started before a reply completed never hides it":
+    withFakeTime:
+      let m = MockServices()
+      let vm = newConversationVM(m.services)
+      m.initial[0].resolve(screen(1, 20))
+      ctx.step(1)
+      let f = vm.record()
+      vm.setDraft("first")
+      vm.send()
+      vm.cancelReply()
+      check m.calls[^1] == "transcript c0"
+      vm.setDraft("second")
+      vm.send()
+      m.replies[^1].emit("answer")
+      m.replies[^1].finish()
+      check texts(vm.transcript.val) == "hello,hi,first,second,answer"
+      # The read the stop started answers now, with what the service held
+      # before the second prompt: it must not replace the completed reply.
+      # The completion asked again, so a second read is in flight.
+      require m.transcripts.len == 2
+      m.transcripts[0].resolve(@[
+        Message(id: 1, role: Role.user, text: "hello"),
+        Message(id: 2, role: Role.assistant, text: "hi"),
+        Message(id: 3, role: Role.user, text: "first")])
+      ctx.step(1)
+      check texts(vm.transcript.val) == "hello,hi,first,second,answer"
+      m.transcripts[1].resolve(@[
+        Message(id: 1, role: Role.user, text: "hello"),
+        Message(id: 2, role: Role.assistant, text: "hi"),
+        Message(id: 3, role: Role.user, text: "first"),
+        Message(id: 4, role: Role.user, text: "second"),
+        Message(id: 5, role: Role.assistant, text: "answer")])
+      ctx.step(1)
+      check texts(vm.transcript.val) == "hello,hi,first,second,answer"
+      ctx.step(20_000)
+      check texts(vm.transcript.val) == "hello,hi,first,second,answer"
+      check f.neverTwice("first")
+      check f.neverTwice("second")
+      check f.neverTwice("answer")
+      f.stop()

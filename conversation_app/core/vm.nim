@@ -35,6 +35,16 @@
 ##   already read and type.
 ## - *Streaming.* The reply to a prompt is a stream; `replyText` grows with
 ##   each increment and the View shows it as it grows. `cancelReply` stops it.
+## - *The prompt shown at once.* A sent prompt joins the transcript in the
+##   frame it is sent, before the service has recorded it, as a guess over
+##   the transcript (`isonim/services/optimistic`), not as a write into it.
+##   When the reply is complete, the prompt and the reply join the
+##   transcript together and the guess ends in the same frame. When the
+##   reply fails, the guess is taken back in the frame that shows the error
+##   and the prompt's text returns to the draft if the draft is empty. When
+##   the reply is stopped, or the user moves elsewhere, the service may
+##   already have recorded the prompt: the guess stays until a transcript
+##   read again holds it, or until it times out.
 ## - *Readiness marks.* `readiness` records, per load, when the conversation
 ##   list and the transcript first show real data and when they are
 ##   complete; `replyReadiness` does the same for each reply. Tests, the
@@ -48,7 +58,7 @@ import std/[options, sequtils, strutils]
 
 import isonim/viewmodel
 import isonim/core/[signals, computation, batch]
-import isonim/services/[readiness, async_value]
+import isonim/services/[readiness, async_value, optimistic]
 
 import ./services
 
@@ -103,6 +113,10 @@ type
     screen: AsyncValue[InitialScreen]
     backfill: AsyncValue[seq[ConversationPage]]
     messages: AsyncValue[seq[Message]]
+    shown: Overlay[seq[Message]]
+      ## `messages` with the sent prompts it does not hold yet.
+    sent: Guess[seq[Message]]
+      ## The guess for the prompt whose reply is wanted; nil when none.
     reply: AsyncValue[seq[string]]
 
     # What the View reads.
@@ -155,6 +169,32 @@ proc pagesFrom(vm: ConversationVM; start: Backfill):
         proc(message: string) = e.fail(message))
     next())
 
+proc message(p: Prompt): Message =
+  ## The prompt as the transcript shows it before the service has answered.
+  ## Its id is negative, so it is never taken for a message the service
+  ## numbered.
+  Message(id: -(p.at + 1), role: Role.user, text: p.text)
+
+proc holds(msgs: seq[Message]; p: Prompt): bool =
+  ## The transcript records `p`: its own message, written when the reply
+  ## completed, or the service's copy of it, a user message with its text at
+  ## or after its place (the service numbers its messages itself).
+  let mine = p.message
+  for i, m in msgs:
+    if m.role == Role.user and
+        (m.id == mine.id or (i >= p.at and m.text == p.text)):
+      return true
+
+proc withdrawPrompt(vm: ConversationVM): bool =
+  ## The reply to the sent prompt is no longer wanted. The service may
+  ## already have recorded the prompt, so it stays shown until a transcript
+  ## read holds it, or until its guess times out. True when a prompt was
+  ## waiting for its reply (`sent` is cleared whenever its reply settles).
+  if vm.sent == nil: return false
+  vm.sent.succeeded()
+  vm.sent = nil
+  true
+
 # ---------------------------------------------------------------------------
 # Actions
 # ---------------------------------------------------------------------------
@@ -165,6 +205,7 @@ proc load*(vm: ConversationVM) =
   ## an earlier load is never shown.
   vm.readiness.beginLoad()
   batch proc() =
+    discard vm.withdrawPrompt()
     vm.prompt.val = none(Prompt)
     vm.chosen.val = ""
     vm.created.val = @[]
@@ -178,6 +219,7 @@ proc select*(vm: ConversationVM; conversationId: string) =
       conversationId == vm.selectedId.val and not vm.transcriptLoading.val):
     return
   batch proc() =
+    discard vm.withdrawPrompt()
     vm.prompt.val = none(Prompt)
     vm.chosen.val = conversationId
 
@@ -186,24 +228,30 @@ proc setDraft*(vm: ConversationVM; text: string) =
 
 proc send*(vm: ConversationVM) =
   ## Send the draft as a prompt and stream the reply into `replyText`. The
-  ## prompt joins the transcript at once; the reply joins it when complete.
+  ## prompt is shown in the transcript at once, as a guess; the reply joins
+  ## it when complete.
   if not untrack(proc(): bool = vm.canSend.val): return
-  let text = vm.draft.value.strip
-  let conversationId = untrack(proc(): string = vm.selectedId.val)
-  var shown = untrack(proc(): seq[Message] = vm.transcript.val)
-  let at = shown.len
-  shown.add Message(id: -(at + 1), role: Role.user, text: text)
+  let p = Prompt(conversationId: untrack(proc(): string = vm.selectedId.val),
+                 text: vm.draft.value.strip,
+                 at: untrack(proc(): seq[Message] = vm.transcript.val).len)
   vm.replyReadiness.beginLoad()
   batch proc() =
     vm.draft.val = ""
-    vm.messages.mutate(shown)
-    vm.prompt.val = some(Prompt(conversationId: conversationId, text: text,
-                                at: at))
+    vm.sent = vm.shown.guess(
+      proc(msgs: seq[Message]): seq[Message] =
+        result = msgs
+        result.insert(p.message, min(p.at, msgs.len)),
+      confirm = proc(msgs: seq[Message]): bool = msgs.holds(p))
+    vm.prompt.val = some(p)
 
 proc cancelReply*(vm: ConversationVM) =
   ## Stop the reply being streamed; what arrived so far is discarded, as the
-  ## service does not record a cancelled reply.
-  vm.prompt.val = none(Prompt)
+  ## service does not record a cancelled reply. The prompt stays shown, and
+  ## the transcript is read again, quietly, to learn whether the service
+  ## recorded it.
+  batch proc() =
+    vm.prompt.val = none(Prompt)
+    if vm.withdrawPrompt(): vm.messages.refresh()
 
 proc dismissReplyError*(vm: ConversationVM) =
   vm.prompt.val = none(Prompt)
@@ -215,6 +263,7 @@ proc newConversation*(vm: ConversationVM; title = "") =
     vm.knownTranscript = some((summary.id, newSeq[Message]()))
     let entry = Created(summary: summary, pagesBefore: vm.backfill.value.len)
     batch proc() =
+      discard vm.withdrawPrompt()
       vm.prompt.val = none(Prompt)
       vm.created.val = @[entry] & vm.created.value
       vm.createError.val = ""
@@ -294,11 +343,12 @@ proc newConversationVM*(services: ConversationServices;
       if items.len > 0: items[0].id else: "")
 
     # The selected conversation's transcript.
+    let transcriptOf = proc(): Option[string] =
+      let id = vm.selectedId.val
+      if vm.phase.val != LoadPhase.loading and id.len > 0: some(id)
+      else: none(string)
     vm.messages = createAsync(
-      proc(): Option[string] =
-        let id = vm.selectedId.val
-        if vm.phase.val != LoadPhase.loading and id.len > 0: some(id)
-        else: none(string),
+      transcriptOf,
       proc(id: Option[string]): PlatformFuture[seq[Message]] =
         services.loadTranscript(id.get),
       known = proc(id: Option[string]): Option[seq[Message]] =
@@ -306,27 +356,46 @@ proc newConversationVM*(services: ConversationServices;
         if vm.knownTranscript.isSome and vm.knownTranscript.get[0] == id.get:
           result = some(vm.knownTranscript.get[1])
           vm.knownTranscript.reset())
+    # The transcript with the prompts the service has not answered yet, each
+    # shown only over its own conversation's transcript.
+    vm.shown = createOverlay(vm.messages, transcriptOf)
     vm.transcriptLoading = createMemo(proc(): bool =
       vm.messages.loading or vm.messages.pending)
     vm.transcript = createMemo(proc(): seq[Message] =
       # Only the selected conversation's own messages, never another's held
       # while its transcript loads or after it failed.
-      if vm.messages.ready: vm.messages.val else: @[])
+      if vm.messages.ready: vm.shown.val else: @[])
     vm.transcriptError = createMemo(proc(): string = vm.messages.error)
 
-    # The reply to the last prompt. When it is complete it joins the
-    # transcript and the reply ends, in the same frame.
+    # The reply to the last prompt. When it is complete, the prompt and the
+    # reply join the transcript and the reply ends, in the same frame; when
+    # it fails, the prompt leaves the transcript in the frame of the error.
     vm.reply = createAsyncStream(
       proc(): Option[Prompt] = vm.prompt.val,
       proc(p: Option[Prompt]): ServiceStream[string] =
         services.sendPrompt(p.get.conversationId, p.get.text),
       marks = vm.replyReadiness, element = "reply",
-      onDone = proc(p: Option[Prompt]; chunks: seq[string]) =
-        var msgs = vm.messages.value
-        msgs.add Message(id: -(msgs.len + 1), role: Role.assistant,
-                         text: chunks.join)
-        vm.messages.mutate(msgs)
-        vm.prompt.val = none(Prompt))
+      onSettled = proc(p: Option[Prompt]; outcome: Outcome[seq[string]]) =
+        let g = vm.sent
+        vm.sent = nil
+        if outcome.kind == OutcomeKind.answered:
+          # One local fact, which the guess's predicate then finds: the
+          # guess ends in this frame, so no frame shows the prompt twice.
+          var msgs = vm.messages.value
+          msgs.add p.get.message
+          msgs.add Message(id: -(p.get.at + 2), role: Role.assistant,
+                           text: outcome.value.join)
+          # A read still in flight (the one a stop started) may answer with
+          # what the service held before this reply, and its answer would
+          # replace the local write: ask again instead, quietly.
+          let reading = untrack(proc(): bool = vm.messages.inFlight)
+          vm.messages.mutate(msgs)
+          if reading: vm.messages.refresh()
+          vm.prompt.val = none(Prompt)
+        elif vm.draft.value.len == 0:
+          # The user loses nothing: the prompt goes back to the draft.
+          vm.draft.val = p.get.text
+        if g != nil: g.settle(outcome))
     vm.replyPhase = createMemo(proc(): ReplyPhase =
       case vm.reply.status
       of AsyncStatus.idle: ReplyPhase.idle
@@ -358,7 +427,7 @@ proc newConversationVM*(services: ConversationServices;
       # The selected row follows its transcript, as the next read would.
       if vm.messages.ready:
         let id = vm.selectedId.val
-        let msgs = vm.messages.val
+        let msgs = vm.shown.val
         for r in rows.mitems:
           if r.id == id:
             r.messageCount = msgs.len
