@@ -8,7 +8,8 @@
 ## demo catalog's defaults, mounts the settings sheet against the
 ## `UIKitRenderer` and attaches the resulting `UIView` subtree to the host
 ## view. The C-ABI symbols are namespaced (`isonim_task_start` vs
-## `isonim_settings_start`) so both entries can live in one Swift host.
+## `isonim_settings_start`), so a host that offers both demos links one
+## Nim library importing both entries (one Nim runtime per process).
 ##
 ## Everything one launch creates is owned by one `SettingsAppMount`: the
 ## ViewModel, the View's reactive root (`services/view_root`), the Yoga
@@ -21,8 +22,8 @@
 ## `isonim_cocoa/uikit_renderer` requires the iOS / macOS SDKs. On
 ## Linux this module compiles as an empty shell.
 ##
-## Cross-compile (iPhone arm64) — see `build-nim-ios-settings.sh` for
-## the canonical invocation.
+## Cross-compile (iPhone arm64): isonim-cocoa's `build-nim-ios-stream.sh`
+## builds it, with the task app's entry, into the Stream app's library.
 
 when defined(macosx):
   import isonim_cocoa/objc_runtime
