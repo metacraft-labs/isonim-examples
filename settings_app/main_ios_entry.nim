@@ -30,6 +30,7 @@ when defined(macosx):
   import isonim_cocoa/uikit_renderer
   import isonim_cocoa/uikit/views
   import isonim_cocoa/run_loop_pump
+  import isonim_cocoa/library_init
   import isonim/layout/layout_engine
   import isonim/core/[owner, signals, computation]
   import nim_everywhere/async_compat
@@ -162,6 +163,7 @@ when defined(macosx):
   proc isonim_settings_stop() {.exportc, cdecl, dynlib.} =
     ## End the mount `isonim_settings_start` made. Does nothing when there
     ## is none, so the host may call it on every teardown.
+    ensureNimInitialised()
     if iosSettingsMount != nil:
       unmountSettingsApp(iosSettingsMount)
       iosSettingsMount = nil
@@ -171,12 +173,18 @@ when defined(macosx):
       {.exportc, cdecl, dynlib.} =
     ## Mount the settings sheet into the Swift host's `rootView`, given the
     ## view's logical bounds and safe-area insets. A second call replaces
-    ## the first mount.
+    ## the first mount. The first entry call initialises the library's Nim
+    ## modules (`isonim_cocoa/library_init`): the Swift host never calls
+    ## `NimMain`.
+    ensureNimInitialised()
     isonim_settings_stop()
     iosSettingsMount = mountSettingsApp(Id(rootView), width, height,
                                         saTop, saBottom)
 
-  when isMainModule:
+  when isMainModule and appType != "staticlib":
+    # Headless smoke-build for `nim c -r` on macOS. Left out of a library
+    # built from this module (`--app:staticlib`), where the first entry
+    # call runs the top-level code (`isonim_cocoa/library_init`).
     createRoot proc(dispose: proc()) =
       let catalog = buildDemoSettingsCatalog()
       let settingsVm = newSettingsVM(newSettingsStore(catalog), catalog)

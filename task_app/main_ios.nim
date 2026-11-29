@@ -35,6 +35,7 @@ when defined(macosx):
   import isonim_cocoa/uikit_renderer
   import isonim_cocoa/uikit/views
   import isonim_cocoa/run_loop_pump
+  import isonim_cocoa/library_init
   import isonim/layout/layout_engine
   import isonim/core/owner
   import nim_everywhere/async_compat
@@ -197,22 +198,30 @@ when defined(macosx):
       {.exportc, cdecl, dynlib.} =
     ## Mount the task app into the Swift host's `rootView`, given the
     ## view's logical bounds and safe-area insets. A second call replaces
-    ## the first mount.
+    ## the first mount. The first entry call initialises the library's Nim
+    ## modules (`isonim_cocoa/library_init`): the Swift shell never calls
+    ## `NimMain`.
+    ensureNimInitialised()
     if iosTaskMount.isMounted: unmountTaskApp(iosTaskMount)
     iosTaskMount = mountTaskApp(Id(rootView), width, height, saTop, saBottom)
 
   proc isonim_task_stop() {.exportc, cdecl, dynlib.} =
     ## End the mount `isonim_task_start` made. Does nothing when there is
     ## none.
+    ensureNimInitialised()
     if iosTaskMount != nil:
       unmountTaskApp(iosTaskMount)
       iosTaskMount = nil
 
-  when isMainModule:
+  when isMainModule and appType != "staticlib":
     # Headless smoke-build used by the cross-compile gate. The iOS
     # shells call `isonim_task_start` directly; this `isMainModule`
     # block exists so `nim c -r` on macOS exercises the leaves +
-    # composition root chain without touching a live UIView.
+    # composition root chain without touching a live UIView. Left out of
+    # the app's library (`--app:staticlib`), whose main module this is:
+    # the first entry call runs the library's top-level code
+    # (`isonim_cocoa/library_init`), and the app must not build a
+    # throwaway task app first.
     createRoot proc(dispose: proc()) =
       let appVm = newInboxTaskVM()
       let root = runTaskApp(appVm)
