@@ -11,5 +11,6 @@ const
     ## The brief's primary story: a horizontal row mimicking the
     ## editor's right-sidebar top tab bar — [wrench] [robot]*N [+]
     ## with overlaid status dots and a legend showing the active
-    ## icon set's name + license. The schema-driven picker under the
-    ## preview swaps which library's glyphs are rendered.
+    ## icon set's name + license, in the in-house set. The group's
+    ## other stories (``editor_chrome/editor_states.nim``) show the
+    ## other icon sets and chat counts.

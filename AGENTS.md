@@ -14,7 +14,9 @@ GPUI, Freya, Cocoa, Android, iOS) without duplicated business logic.
 - `conversation_app/`: a conversation list beside a transcript, with a
   streamed reply; the reference for ViewModels over injected services;
 - `editor_chrome/`: a small preview-only showcase of the editor's chrome
-  icons.
+  icons. Its editor stories are its View over the ViewModel of each editor
+  state (`editor_chrome/editor_states.nim`), mounted live by
+  `editor/chrome_mount.nim`.
 
 `editor/` configures an IsoNim Editor instance over these demos, with one
 launcher per native backend (`editor/backends/`). `services/` holds what
@@ -100,9 +102,9 @@ top-level `tests/test_*.nim`.
 (the `js-tests` variable in the Justfile), because the other tests are
 synchronous C tests. `just test` and `just test-all` both run it.
 
-`just test-browser-task`, `just test-browser-settings` and
-`just test-browser-conversation` drive each app's editor stories in a
-headless browser.
+`just test-browser-task`, `just test-browser-settings`,
+`just test-browser-conversation` and `just test-browser-chrome` drive each
+app's editor stories in a headless browser.
 
 ## Project structure
 

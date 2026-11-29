@@ -439,6 +439,12 @@ test-browser-task: editor-build
 test-browser-settings: editor-build
     cd tests/browser && npx playwright test -c playwright.config.settings.ts
 
+# The editor-chrome showcase's stories, mounted live from their editor
+# states. Needs only the editor bundle and its server (no launchers);
+# serves on port 8194. One-time setup: `cd tests/browser && npm ci`.
+test-browser-chrome: editor-build
+    cd tests/browser && npx playwright test -c playwright.config.chrome.ts
+
 # Screenshot all editor views at all sizes -> build/editor/screenshots/.
 editor-screenshot:
     node tools/editor-screenshot.mjs

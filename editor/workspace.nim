@@ -25,9 +25,10 @@ import ./stories
 import ./conversation_mount
 import ./task_mount
 import ./settings_mount
+import ./chrome_mount
 
 export editor_workspace, streaming_preview, stories, conversation_mount,
-  task_mount, settings_mount
+  task_mount, settings_mount, chrome_mount
 
 const
   DemoEditorTitle* = "IsoNim Examples Editor"
@@ -143,10 +144,11 @@ when defined(js):
     ## The examples' preview mount: each app's mount hook mounts the stories
     ## of its own groups and leaves every other story alone, so the
     ## conversation app's hook runs first, then the task app's, then the
-    ## settings app's.
+    ## settings app's, then the editor-chrome showcase's.
     if isConversationStory(story): demoPreviewMount(story, host)
     elif isTaskStory(story): taskPreviewMount(story, host)
     elif isSettingsStory(story): settingsPreviewMount(story, host)
+    elif isChromeStory(story): chromePreviewMount(story, host)
 else:
   let examplesPreviewMount*: PreviewMountHook = nil
     ## Mounting needs a browser; native builds keep the document preview.
