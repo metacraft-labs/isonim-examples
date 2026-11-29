@@ -30,6 +30,7 @@ when defined(macosx):
 
   import task_app/core/vm
   import task_app/ios/leaves
+  import services/view_root
 
   export uikit_renderer, vm, leaves
 
@@ -57,10 +58,11 @@ when defined(macosx):
     ## Android composition root in `task_app/main_android.nim` so the
     ## cross-mobile comparison reads as the same demo.
     ##
-    ## The stand-in answers with a settled future, so its answer is
-    ## delivered on the next turn of the event loop, with no timer
-    ## involved: one drain shows it, before the tree is built and the
-    ## first frame is captured.
+    ## The stand-in answers with a settled future, delivered on the next
+    ## turn of the event loop. Nim runs here as a library inside the Stream
+    ## app, whose run loop never turns that event loop, so the entry turns
+    ## it once, by hand, before the tree is built and the first frame is
+    ## captured: without it the inbox would never be shown.
     result = newTaskAppVM(newTaskStandIn(taskStandInParams()))
     drainPlatformCallbacks()
 
@@ -89,6 +91,24 @@ when defined(macosx):
   var iosEngine {.global.}: LayoutEngine
   var iosAppVm {.global.}: TaskAppVM
   var iosApplyLayout {.global.}: proc() {.closure.}
+  var iosView {.global.}: ViewRoot
+    ## The reactive root of what `isonim_task_start` built (the View's
+    ## effects and the layout effect), kept until `isonim_task_stop`.
+
+  proc isonim_task_stop() {.exportc, cdecl, dynlib.} =
+    ## Tear down what `isonim_task_start` built: the View's effects stop,
+    ## the ViewModel is disposed (no answer writes to it afterwards) and
+    ## the rendered view leaves the host view. Does nothing when nothing
+    ## is built, so the host may call it on every teardown.
+    if not iosView.isNil: iosView.dispose()
+    if not iosAppVm.isNil:
+      iosAppVm.dispose()
+      iosAppVm = nil
+    if pointer(iosRenderedRoot) != nil:
+      uiRemoveFromSuperview(iosRenderedRoot)
+      iosRenderedRoot = Id(nil)
+    iosApplyLayout = nil
+    iosEngine = nil
 
   proc isonim_task_start(rootView: pointer;
                          width, height, saTop, saBottom: cdouble)
@@ -99,20 +119,24 @@ when defined(macosx):
     ## demo's reactive tree once; createRenderEffect handles signal
     ## propagation. Layout is driven by the Yoga `LayoutEngine` and
     ## flushed to AppKit/UIKit views via `setFrame:`.
+    # Started again: what the previous start built is torn down first,
+    # so its effects stop observing and its view leaves the host view.
+    isonim_task_stop()
     iosRootView = Id(rootView)
     iosScreenWidth = width
     iosScreenHeight = height
     iosSafeAreaTop = saTop
     iosSafeAreaBottom = saBottom
 
-    createRoot proc(dispose: proc()) =
-      # `dispose` is intentionally not invoked: the reactive
-      # subscriptions registered inside this block (layout updates +
-      # leaf-side createRenderEffects) must outlive this call so the
-      # Stream app keeps re-rendering when VM signals change.
-      discard repr(dispose)
+    # The ViewModel is built outside the View's root: the root owns only
+    # the View (`services/view_root`), which `isonim_task_stop` disposes.
+    iosAppVm = newInboxTaskVM()
+    if iosView.isNil: iosView = newViewRoot()
+    iosView.mount proc() =
+      # The root stays after this call returns: the subscriptions
+      # registered here (layout updates + leaf-side createRenderEffects)
+      # keep the Stream app re-rendering when VM signals change.
       iosEngine = newLayoutEngine()
-      iosAppVm = newInboxTaskVM()
       # The inbox is shown BEFORE building the tree. The leaves' initial
       # `createRenderEffect` / `forEachKeyed` runs then see the
       # populated `vm.visibleTasks` directly and the very first

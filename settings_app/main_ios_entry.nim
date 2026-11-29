@@ -25,6 +25,7 @@ when defined(macosx):
   import settings_app/core/vm
   import settings_app/core/demo_catalog
   import settings_app/main_ios as settings_app
+  import services/view_root
 
   export uikit_renderer, vm, demo_catalog, settings_app
 
@@ -44,6 +45,23 @@ when defined(macosx):
   var iosSettingsEngine {.global.}: LayoutEngine
   var iosSettingsVm {.global.}: SettingsVM
   var iosSettingsApplyLayout {.global.}: proc() {.closure.}
+  var iosSettingsView {.global.}: ViewRoot
+    ## The reactive root of what `isonim_settings_start` built (the View's
+    ## effects and the layout effect), kept until `isonim_settings_stop`.
+
+  proc isonim_settings_stop() {.exportc, cdecl, dynlib.} =
+    ## Tear down what `isonim_settings_start` built: the View's effects
+    ## stop, the ViewModel is disposed (no answer writes to it afterwards)
+    ## and the rendered view leaves the host view. Does nothing when
+    ## nothing is built, so the host may call it on every teardown.
+    if not iosSettingsView.isNil: iosSettingsView.dispose()
+    if not iosSettingsVm.isNil:
+      iosSettingsVm.dispose()
+      iosSettingsVm = nil
+    if pointer(iosSettingsRenderedRoot) != nil:
+      uiRemoveFromSuperview(iosSettingsRenderedRoot)
+      iosSettingsRenderedRoot = Id(nil)
+    iosSettingsApplyLayout = nil
 
   proc isonim_settings_start(rootView: pointer;
                              width, height, saTop, saBottom: cdouble)
@@ -54,20 +72,25 @@ when defined(macosx):
     ## construct `SettingsVM` from the demo catalog, mount the
     ## settings shell against the `UIKitRenderer`, and attach the
     ## resulting `UIView` subtree to the host view.
+    # Started again: what the previous start built is torn down first,
+    # so its effects stop observing and its view leaves the host view.
+    isonim_settings_stop()
     iosSettingsRootView = Id(rootView)
     iosSettingsScreenWidth = width
     iosSettingsScreenHeight = height
     iosSettingsSafeAreaTop = saTop
     iosSettingsSafeAreaBottom = saBottom
 
-    createRoot proc(dispose: proc()) =
-      # `dispose` is intentionally not invoked: subscriptions inside
-      # this block must outlive this call so the Stream app continues
-      # to re-render when SettingsVM signals change.
-      discard repr(dispose)
+    # The ViewModel is built outside the View's root: the root owns only
+    # the View (`services/view_root`), which `isonim_settings_stop`
+    # disposes.
+    iosSettingsVm = newSettingsVM(buildDemoSettingsCatalog())
+    if iosSettingsView.isNil: iosSettingsView = newViewRoot()
+    iosSettingsView.mount proc() =
+      # The root stays after this call returns: the subscriptions
+      # registered here keep the Stream app re-rendering when SettingsVM
+      # signals change.
       iosSettingsEngine = newLayoutEngine()
-      let catalog = buildDemoSettingsCatalog()
-      iosSettingsVm = newSettingsVM(catalog)
       let rendered =
         settings_app.runSettingsApp(iosSettingsVm, iosSettingsEngine)
       iosSettingsRenderedRoot = Id(rendered)
