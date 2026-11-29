@@ -417,7 +417,7 @@ honestly — past rounds drifted to leniency and missed real defects.
    # (1920×1080 capture, summary region is roughly the bottom-third of
    # the preview pane which itself sits at x≈100, y≈80, w≈1080, h≈720).
    sips -c 60 400 --cropOffset 120 700 \
-     /Users/zahary/metacraft/isonim-examples/screenshots/render/task-app-cocoa.png \
+     screenshots/render/task-app-cocoa.png \
      --out /tmp/task-app-cocoa-summary.png
    ```
 

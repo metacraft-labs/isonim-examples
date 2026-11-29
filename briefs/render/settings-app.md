@@ -397,7 +397,7 @@ honestly — past rounds drifted to leniency and missed real defects.
    #
    # Example — crop the Theme segmented control region in settings-app-gpui
    sips -c 80 600 --cropOffset 600 200 \
-     /Users/zahary/metacraft/isonim-examples/screenshots/render/settings-app-gpui.png \
+     screenshots/render/settings-app-gpui.png \
      --out /tmp/settings-app-gpui-theme.png
    ```
 
