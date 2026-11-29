@@ -121,6 +121,55 @@ test("customised (slow 3G): the defaults first, then the stored values", async (
   );
 });
 
+test("customised (slow 3G): the defaults are dimmed and disabled until the values arrive", async ({
+  page,
+}) => {
+  const app = await openPage(page, "Customised (slow 3G)");
+  const darkMode = item(app, "Dark mode").locator('input[type="checkbox"]');
+  const group = app.locator(".settings-pane .settings-group");
+  await expect(darkMode).toBeDisabled();
+  await expect(item(app, "Theme").locator("select")).toBeDisabled();
+  await expect(item(app, "Font size").locator('input[type="number"]')).toBeDisabled();
+  await expect(group).toHaveAttribute("aria-busy", "true");
+  await expect(darkMode).toBeEnabled({ timeout: 15_000 });
+  await expect(darkMode).toBeChecked();
+  await expect(group).not.toHaveAttribute("aria-busy", "true");
+  await expect(item(app, "Theme").locator("select")).toBeEnabled();
+});
+
+test("load fails: the error with Retry, the defaults stay disabled", async ({
+  page,
+}) => {
+  const app = await openPage(page, "Load fails (4G)");
+  const error = app.locator('[data-testid="load-error"]');
+  await expect(error).toBeVisible();
+  await expect(error).toContainText("unavailable");
+  await expect(error).toContainText("Could not load the settings");
+  await expect(error).toHaveAttribute("data-error-kind", "load");
+  await expect(item(app, "Dark mode").locator('input[type="checkbox"]')).toBeDisabled();
+  // The stand-in still fails: after Retry the error is shown again.
+  await app.locator('[data-testid="retry"]').click();
+  await expect(error).toBeVisible();
+  await expect(item(app, "Dark mode").locator('input[type="checkbox"]')).toBeDisabled();
+});
+
+test("save fails: the failure in a line that can be dismissed", async ({
+  page,
+}) => {
+  const app = await openPage(page, "Save fails (4G)");
+  const darkMode = item(app, "Dark mode").locator('input[type="checkbox"]');
+  const line = app.locator('[data-testid="write-error"]');
+  await expect(darkMode).toBeEnabled();
+  await expect(line).toBeHidden();
+  await darkMode.click();
+  await expect(line).toBeVisible();
+  await expect(line).toContainText("unavailable");
+  // The value stays as stored.
+  await expect(darkMode).toHaveAttribute("data-value", "false");
+  await app.locator('[data-testid="dismiss-write-error"]').click();
+  await expect(line).toBeHidden();
+});
+
 test("a component story mounts that one item, with its stored value", async ({
   page,
 }) => {

@@ -19,10 +19,14 @@
 ##   `failed`. Derived from `values`; no action writes it.
 ## - `activeGroupId` — local state, written by `setActiveGroup` and
 ##   `collapseGroups` (`""`: no group open).
+## - `provisional` — whether the values shown are still the catalog's
+##   defaults (the async value's placeholder), not the stored ones: true
+##   until the first answer, and after a failed first load. A View does
+##   not let the user edit a value meanwhile.
 ## - `pendingOps` — how many writes are in flight; `lastError` — the
 ##   message of the last write that failed, `none` once a later write
-##   succeeds. Both are written in one place, the shared `trackWrite`
-##   (`services/tracked_writes`).
+##   succeeds or `dismissError` is called. Both are written in one place,
+##   `services/tracked_writes` (`trackWrite` and `dismissWriteError`).
 ## - `readiness` — readiness marks (`isonim/services/readiness`) of each
 ##   load: `values:first` and `values`, in milliseconds since the load
 ##   began, when the values answer (the catalog's defaults shown before
@@ -84,7 +88,8 @@ type
     pendingOps*: Signal[int]
       ## Writes in flight. Written only by `trackWrite`.
     lastError*: Signal[Option[string]]
-      ## The last failed write's message. Written only by `trackWrite`.
+      ## The last failed write's message. Written only by
+      ## `services/tracked_writes`.
     readiness*: ReadinessMarks
       ## Element "values", one load at construction and per `reload`.
 
@@ -261,6 +266,11 @@ proc resetDefaults*(vm: SettingsVM) =
       of sikChoice:
         discard vm.setChoice(it.id, it.choiceDefault)
 
+proc dismissError*(vm: SettingsVM) =
+  ## The user has read the failed save's message: `lastError` becomes
+  ## `none` (a View's Dismiss).
+  dismissWriteError(vm.lastError)
+
 proc refreshSnapshot*(vm: SettingsVM) =
   ## Read the values again, quietly: the values shown stay shown until the
   ## new ones arrive.
@@ -304,6 +314,11 @@ proc itemValue*(vm: SettingsVM; itemId: string): JsonNode =
   of sikToggle: newJBool(vm.toggleValue(itemId))
   of sikNumber: newJInt(vm.numberValue(itemId))
   of sikChoice: newJString(vm.choiceValue(itemId))
+
+proc provisional*(vm: SettingsVM): bool =
+  ## The values shown are the catalog's defaults, not the stored values
+  ## (tracked): until the first answer, and while a first load has failed.
+  vm.values.provisional
 
 proc loading*(vm: SettingsVM): bool =
   ## True while the values are being read: the first read, or a read again

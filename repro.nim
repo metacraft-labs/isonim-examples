@@ -350,6 +350,7 @@ const testStems: seq[string] = @[
   "test_settings_android_view_root",
   "test_settings_tui_end_to_end",
   "test_settings_web_end_to_end",
+  "test_settings_web_provisional",
   "test_settings_gpui_end_to_end",
   "test_settings_parity_across_renderers",
   "test_settings_components_compile_cross_renderer",

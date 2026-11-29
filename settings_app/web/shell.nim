@@ -45,6 +45,7 @@
 ##       </ul>
 ##     </nav>
 ##     <section class="settings-pane">
+##       <div class="settings-status">…</div>  # a failed load / save
 ##       <section class="settings-group">    # active group only
 ##         <header class="settings-group-header">…</header>
 ##         <div class="settings-item">…</div>  # one per item
@@ -118,6 +119,8 @@ template renderSettingsShell*(renderer, vmRef): untyped {.dirty.} =
     let pane = renderer.createElement("section")
     renderer.setAttribute(pane, "class", "settings-pane")
     renderer.appendChild(appRoot, pane)
+    # A failed load or save is reported above the group.
+    renderer.appendChild(pane, statusLeaf(renderer, vmRef))
 
     # The pane's child group section is rebuilt whenever
     # `vm.activeGroupId` changes — a `createRenderEffect` removes the
@@ -137,6 +140,8 @@ template renderSettingsShell*(renderer, vmRef): untyped {.dirty.} =
         let paneGroupNode = groupContainerLeaf(renderer)
         renderer.setAttribute(paneGroupNode, "data-group-id",
                               activeGroup.id)
+        # Dimmed while the values shown are the catalog's defaults.
+        dimWhileProvisional(renderer, vmRef, paneGroupNode)
         renderer.appendChild(paneGroupNode,
           groupHeaderLeaf(renderer, activeGroup.label,
                           activeGroup.description))
