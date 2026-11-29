@@ -14,6 +14,7 @@ import std/[strutils, tables]
 import isonim/core/signals
 import isonim/core/computation
 import isonim/dsl/ui
+import isonim/core/loading
 import isonim/dsl/components
 import isonim/editor/dom_renderer
 import task_app/core/vm
@@ -34,5 +35,13 @@ proc childAt(r: DomRenderer; node: DomElement; i: int): DomElement =
   result = r.firstChild(node)
   for _ in 0 ..< i:
     result = r.nextSibling(result)
+
+proc Loading(r: DomRenderer; parent: DomElement; body: proc(): DomElement;
+             fallback: proc(): DomElement) =
+  ## The loading boundary over the editor's renderer, as
+  ## `isonim/testing/mock_loading` is over `MockRenderer`: `fallback`
+  ## while a read under `body` waits for a value, `body`'s content
+  ## otherwise, in the place it was given in `parent`.
+  loadingBoundary(body, fallback, placeIn(r, parent))
 
 include task_app/web/leaves_body

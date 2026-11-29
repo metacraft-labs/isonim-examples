@@ -4,8 +4,10 @@
 ## A demo app's ViewModel lets its writes run concurrently (a user may flip
 ## several settings, or add several tasks, before the first is saved) and
 ## shows how many are in flight (`pendingOps`) and the message of the last
-## one that failed (`lastError`). Both signals are written here and nowhere
-## else, so every ViewModel that uses `trackWrite` keeps them the same way.
+## one that failed (`lastError`), until a later write succeeds or the user
+## dismisses it (`dismissWriteError`). Both signals are written here and
+## nowhere else, so every ViewModel that uses `trackWrite` keeps them the
+## same way.
 ##
 ## Why not an action (`isonim/services/actions`): an action runs its calls
 ## one at a time per lane and tells only whether it is busy, while these
@@ -57,3 +59,9 @@ proc trackWrite*[T](vm: ViewModel; pendingOps: Signal[int];
       settle(Outcome[T](kind: OutcomeKind.answered, value: value)),
     proc(message: string) =
       settle(Outcome[T](kind: OutcomeKind.failed, error: message)))
+
+proc dismissWriteError*(lastError: Signal[Option[string]]) =
+  ## The user has read the last failure's message: `lastError` becomes
+  ## `none`. The writes in flight, and what a later one reports, are
+  ## unchanged.
+  lastError.val = none(string)

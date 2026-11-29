@@ -78,19 +78,65 @@ test("inbox: add, toggle, remove and filter over the stand-in", async ({
   await expect(rows).toHaveCount(2);
 });
 
-test("slow 3G: the empty list first, then the inbox", async ({ page }) => {
+test("slow 3G: loading rows first, then the inbox", async ({ page }) => {
   const app = await openPage(page, "Inbox (slow 3G)");
   await expect(app.locator("[data-editor-state]")).toHaveAttribute(
     "data-network-profile",
     "slow-3g",
   );
-  // About two seconds of latency: the placeholder row is what shows first.
-  await expect(app.locator(".task-list li")).toHaveText(["(no tasks yet)"]);
+  // About two seconds of latency: loading rows show first, never the
+  // empty-state row, since the list has not been reported empty.
+  const loadingRows = app.locator('[data-testid="task-list-loading"]');
+  await expect(loadingRows).toBeVisible();
+  await expect(app.locator(".task-list-area")).not.toContainText(
+    "(no tasks yet)",
+  );
   await expect(app.locator("li[data-task-id]")).toHaveCount(0);
   await expect(app.locator("li[data-task-id]")).toHaveCount(3, {
     timeout: 15_000,
   });
+  await expect(loadingRows).toHaveCount(0);
+  await expect(app.locator(".task-list-area")).not.toContainText(
+    "(no tasks yet)",
+  );
   await expect(app.locator(".task-summary")).toHaveText("3 of 3 remaining");
+});
+
+test("load fails: the error with Retry, which asks again", async ({ page }) => {
+  const app = await openPage(page, "Load fails (4G)");
+  const error = app.locator('[data-testid="load-error"]');
+  await expect(error).toBeVisible();
+  await expect(error).toContainText("unavailable");
+  await expect(app.locator("li[data-task-id]")).toHaveCount(0);
+  await expect(app.locator('[data-testid="task-list-loading"]')).toHaveCount(0);
+  await expect(app.locator(".task-list-area")).not.toContainText(
+    "(no tasks yet)",
+  );
+  // The stand-in still fails: after Retry the error is shown again.
+  await app.locator('[data-testid="retry"]').click();
+  await expect(error).toBeVisible();
+  await expect(error).toContainText("unavailable");
+});
+
+test("save fails: the failure in a line that can be dismissed", async ({
+  page,
+}) => {
+  const app = await openPage(page, "Save fails (4G)");
+  const rows = app.locator("li[data-task-id]");
+  await expect(rows).toHaveCount(3);
+  const line = app.locator('[data-testid="write-error"]');
+  await expect(line).toBeHidden();
+  await app.locator('.task-input input[type="text"]').fill("Never saved");
+  await app.getByRole("button", { name: "Add Task" }).click();
+  await expect(line).toBeVisible();
+  await expect(line).toContainText("unavailable");
+  // The list and the draft stay as they were.
+  await expect(rows).toHaveCount(3);
+  await expect(app.locator('.task-input input[type="text"]')).toHaveValue(
+    "Never saved",
+  );
+  await app.locator('[data-testid="dismiss-write-error"]').click();
+  await expect(line).toBeHidden();
 });
 
 test("a component story mounts that one component", async ({ page }) => {

@@ -15,8 +15,8 @@
 ## The leaves themselves are written once, in `leaves_body.nim`, which this
 ## module includes over `MockRenderer`; `dom_leaves.nim` includes the same
 ## body over the browser DOM for the IsoNim Editor's live preview. The
-## three operations that differ between the two renderers are defined
-## below, before the include.
+## operations that differ between the two renderers are defined (or, for
+## `Loading`, imported) below, before the include.
 ##
 ## M-EVP-14 round-8: inline styling matches the cocoa/freya/gpui
 ## task-app palette so the leaves carry the same design intent — dark
@@ -34,7 +34,7 @@ import isonim/core/signals
 import isonim/core/computation  # createRenderEffect (DSL wraps dynamic text/attrs in it)
 import isonim/dsl/ui
 import isonim/dsl/components  # forEachKeyed
-import isonim/testing/mock_dom
+import isonim/testing/[mock_dom, mock_loading]
 import task_app/core/vm
 
 type

@@ -10,7 +10,9 @@
 ##
 ## - `typedText(r, input)` — the text the user typed into an input;
 ## - `showText(r, input, text)` — show `text` in an input;
-## - `childAt(r, node, i)` — the `i`-th child element.
+## - `childAt(r, node, i)` — the `i`-th child element;
+## - `Loading(r, parent, body, fallback)` — the renderer's loading boundary
+##   (`isonim/core/loading`), which `taskList` puts the rows under.
 
 type
   TaskAppWebLeavesState* = ref object
@@ -57,6 +59,7 @@ const
   ColorWhite        = "#FFFFFF"
   ColorChipBorder   = "rgba(255, 255, 255, 0.08)"
   ColorCheckBorder  = "rgba(255, 255, 255, 0.20)"
+  ColorDanger       = "#f87171"
 
 # ----------------------------------------------------------------------------
 # Closure factories — top-level so loop-variable aliasing can't bite.
@@ -321,14 +324,15 @@ proc placeholderRow(r: LeafRenderer; vm: TaskAppVM): LeafNode =
       of fmCompleted: "(no completed tasks)"
     r.setTextContent(txtNode, placeholder)
 
-proc taskList*(r: LeafRenderer; vm: TaskAppVM): LeafNode =
-  ## The visible task rows. Built once; `forEachKeyed` watches
-  ## `vm.visibleTasks` and reconciles the list when tasks are added /
-  ## removed / toggled / filtered. An additional `createRenderEffect`
-  ## paints / clears the empty-state placeholder so the empty list still
-  ## reports a row. The 8-px vertical gap between rows is supplied by
-  ## the wrapper's `gap` style — each row carries its own card chrome
-  ## (see `renderTaskRow`).
+proc taskRows(r: LeafRenderer; vm: TaskAppVM): LeafNode =
+  ## The list itself: one row per visible task, or the empty-state row.
+  ## Built once, under the loading boundary; `forEachKeyed` watches
+  ## `vm.visibleTasks` and reconciles the rows when tasks are added,
+  ## removed, toggled or filtered. The empty-state effect reads the list
+  ## with `read`, so it waits while the list has not arrived (the boundary
+  ## shows the loading rows instead) and fails when the read failed (the
+  ## error boundary shows the error): an empty list is only ever reported
+  ## once the service has said so.
   let s = leavesFor(vm)
   var listRef: LeafNode
   result = ui(r):
@@ -346,6 +350,7 @@ proc taskList*(r: LeafRenderer; vm: TaskAppVM): LeafNode =
   var placeholder: LeafNode = nil
   let listNode = listRef
   createRenderEffect proc() =
+    discard vm.tasks.read
     let visible = vm.visibleTasks
     if visible.len == 0 and placeholder == nil:
       placeholder = placeholderRow(r, vm)
@@ -358,6 +363,91 @@ proc taskList*(r: LeafRenderer; vm: TaskAppVM): LeafNode =
     proc(): seq[Task] = vm.visibleTasks,
     proc(item: proc(): Task; index: proc(): int): LeafNode =
       renderTaskRow(r, vm, item()))
+
+proc loadingRows(r: LeafRenderer): LeafNode =
+  ## The loading boundary's fallback: three blank rows in the rows' card
+  ## chrome, shown until the list arrives.
+  result = ui(r):
+    tdiv(`data-testid` = "task-list-loading", `aria-busy` = "true")
+  r.setStyle(result, "display", "flex")
+  r.setStyle(result, "flex-direction", "column")
+  r.setStyle(result, "gap", "8px")
+  for _ in 0 ..< 3:
+    let row = ui(r):
+      tdiv(class = "task-row-skeleton")
+    r.setStyle(row, "height", "20px")
+    r.setStyle(row, "padding", "12px 16px")
+    r.setStyle(row, "background-color", ColorSurface)
+    r.setStyle(row, "border", "1px solid " & ColorSurfaceBorder)
+    r.setStyle(row, "border-radius", "8px")
+    r.appendChild(result, row)
+
+proc loadErrorBox(r: LeafRenderer; vm: TaskAppVM; message: string): LeafNode =
+  ## The error boundary's fallback: why the list could not be read, and
+  ## Retry, which loads it again (`reload`).
+  var retryRef: LeafNode
+  let shownMessage = "Could not load the tasks: " & message
+  result = ui(r):
+    tdiv(`data-testid` = "load-error", role = "alert"):
+      span:
+        text shownMessage
+      button(`data-testid` = "retry", ref = retryRef):
+        text "Retry"
+  r.setStyle(result, "display", "flex")
+  r.setStyle(result, "align-items", "center")
+  r.setStyle(result, "gap", "12px")
+  r.setStyle(result, "padding", "12px 16px")
+  r.setStyle(result, "color", ColorDanger)
+  r.setStyle(result, "background-color", ColorSurface)
+  r.setStyle(result, "border", "1px solid " & ColorSurfaceBorder)
+  r.setStyle(result, "border-radius", "8px")
+  r.addEventListener(retryRef, "click", proc() = vm.reload())
+
+proc writeErrorLine(r: LeafRenderer; vm: TaskAppVM): LeafNode =
+  ## The last failed write's message (`lastError`), with Dismiss; hidden
+  ## while there is none. The list itself stays as it was.
+  var textRef, dismissRef: LeafNode
+  result = ui(r):
+    tdiv(`data-testid` = "write-error", role = "status"):
+      span(ref = textRef)
+      button(`data-testid` = "dismiss-write-error", ref = dismissRef):
+        text "Dismiss"
+  r.setStyle(result, "align-items", "center")
+  r.setStyle(result, "gap", "12px")
+  r.setStyle(result, "font-size", "13px")
+  r.setStyle(result, "color", ColorDanger)
+  let line = result
+  let txtNode = r.createTextNode("")
+  r.appendChild(textRef, txtNode)
+  createRenderEffect proc() =
+    let error = vm.lastError.val
+    r.setStyle(line, "display", (if error.isSome: "flex" else: "none"))
+    r.setTextContent(txtNode,
+      if error.isSome: "Could not save: " & error.get else: "")
+  r.addEventListener(dismissRef, "click", proc() = vm.dismissError())
+
+proc taskList*(r: LeafRenderer; vm: TaskAppVM): LeafNode =
+  ## The task list with its loading and failure display. While the list
+  ## has not arrived a loading boundary shows `loadingRows` in its place;
+  ## a failed read shows `loadErrorBox` with Retry (an error boundary
+  ## around it); a failed write shows `writeErrorLine` under the list. The
+  ## rows themselves (`taskRows`) are built once, so a write's quiet
+  ## re-read keeps the same list on screen.
+  result = ui(r):
+    tdiv(class = "task-list-area")
+  r.setStyle(result, "display", "flex")
+  r.setStyle(result, "flex-direction", "column")
+  r.setStyle(result, "gap", "8px")
+  errorBoundary(r, result,
+    proc(): LeafNode =
+      let box = ui(r):
+        tdiv(class = "task-list-body")
+      Loading(r, box,
+        proc(): LeafNode = taskRows(r, vm),
+        proc(): LeafNode = loadingRows(r))
+      box,
+    proc(err: ref CatchableError): LeafNode = loadErrorBox(r, vm, err.msg))
+  r.appendChild(result, writeErrorLine(r, vm))
 
 proc summaryBar*(r: LeafRenderer; vm: TaskAppVM): LeafNode =
   ## "N of M remaining" footer. The inner span's text is driven by a

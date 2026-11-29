@@ -9,7 +9,10 @@
 ##
 ## - `tasks` — the task list, an async value (`isonim/services/async_value`)
 ##   over `loadTasks`. `tasks.val` is the latest list, `@[]` until the first
-##   answer, and stays shown while the list is read again.
+##   answer, and stays shown while the list is read again. It has no
+##   placeholder, so a View under a loading boundary that reads it with
+##   `tasks.read` waits while the list has not arrived, instead of showing
+##   an empty list that the service never reported.
 ## - `listState` — where the list is: `loading` (no answer yet),
 ##   `refreshing` (shown, and read again after a write), `ready` or
 ##   `failed`. Derived from `tasks`; no action writes it.
@@ -21,8 +24,9 @@
 ##   `completedCount`).
 ## - `pendingOps` — how many writes are in flight; `lastError` — the
 ##   message of the last write that failed, `none` once a later write
-##   succeeds. Both are written in one place, the shared `trackWrite`
-##   (`services/tracked_writes`) that `write` below calls.
+##   succeeds or `dismissError` is called. Both are written in one place,
+##   `services/tracked_writes` (its `trackWrite`, which `write` below
+##   calls, and `dismissWriteError`).
 ## - `readiness` — readiness marks (`isonim/services/readiness`) of each
 ##   load: `tasks:first` and `tasks`, in milliseconds since the load
 ##   began. The list arrives in one answer, so both are marked together.
@@ -62,8 +66,9 @@ type
     fmCompleted = "Completed"
 
   TaskListState* = LoadState
-    ## Where the task list is (`services/load_state`): `loading` shows the
-    ## empty placeholder; a failed read's message is `tasks.error`.
+    ## Where the task list is (`services/load_state`): while `loading`,
+    ## `tasks.val` is empty and `tasks.read` waits; a failed read's
+    ## message is `tasks.error`.
 
   TaskAppVM* = ref object of ViewModel
     services: TaskServices
@@ -74,7 +79,8 @@ type
     pendingOps*: Signal[int]
       ## Writes in flight. Written only by `trackWrite`.
     lastError*: Signal[Option[string]]
-      ## The last failed write's message. Written only by `trackWrite`.
+      ## The last failed write's message. Written only by
+      ## `services/tracked_writes`.
     visible*: Memo[seq[Task]]
       ## The tasks the filter shows, in list order.
     activeTotal*: Memo[int]
@@ -110,7 +116,6 @@ proc newTaskAppVM*(services: TaskServices; filter = fmAll;
     vm.tasks = createAsync(
       proc(): bool = true,
       proc(all: bool): PlatformFuture[seq[Task]] = services.loadTasks(),
-      placeholder = some(newSeq[Task]()),
       marks = vm.readiness, element = "tasks")
     vm.listState = createMemo(proc(): TaskListState = vm.tasks.loadState)
     # Derived once per change, however many effects read them; a reader
@@ -209,6 +214,11 @@ proc setFilter*(vm: TaskAppVM; m: FilterMode) =
 proc setInputText*(vm: TaskAppVM; text: string) =
   ## Local-only state.
   vm.inputText.val = text
+
+proc dismissError*(vm: TaskAppVM) =
+  ## The user has read the failed write's message: `lastError` becomes
+  ## `none` (a View's Dismiss).
+  dismissWriteError(vm.lastError)
 
 proc refreshTasks*(vm: TaskAppVM) =
   ## Read the list again, quietly: the current list stays shown until the
