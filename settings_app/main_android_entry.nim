@@ -124,7 +124,8 @@ when defined(android):
         ## The ViewModel is built once, outside any View's root, so it
         ## outlives every rebuild of the screen.
         if appVm.isNil:
-          appVm = newSettingsVM(buildDemoSettingsCatalog())
+          let catalog = buildDemoSettingsCatalog()
+          appVm = newSettingsVM(newSettingsStore(catalog), catalog)
         if appView.isNil:
           appView = newViewRoot()
 
@@ -297,7 +298,7 @@ when defined(android):
       # links cleanly. Mirrors the task lib's headless path.
       createRoot proc(dispose: proc()) =
         let catalog = buildDemoSettingsCatalog()
-        let settingsVm = newSettingsVM(catalog)
+        let settingsVm = newSettingsVM(newSettingsStore(catalog), catalog)
         let root = settings_app.runSettingsApp(settingsVm)
         let r = AndroidRenderer()
         echo "Settings app Android entry mounted; root.childCount=",

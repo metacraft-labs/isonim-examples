@@ -53,7 +53,7 @@ when defined(macosx):
 
     createRoot proc(dispose: proc()) =
       let catalog = buildDemoSettingsCatalog()
-      let settingsVm = newSettingsVM(catalog)
+      let settingsVm = newSettingsVM(newSettingsStore(catalog), catalog)
       let root = runSettingsApp(settingsVm)
       let r = UIKitRenderer()
       echo "Settings app iOS mounted; root.childCount=",

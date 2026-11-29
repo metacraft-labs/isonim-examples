@@ -133,6 +133,13 @@ proc newTaskAppVM*(services: TaskServices; filter = fmAll;
       $vm.activeTotal.val & " of " & $vm.tasks.val.len & " remaining")
     vm
 
+proc newTaskAppVM*(store: TaskStore; filter = fmAll;
+                   draft = ""): TaskAppVM =
+  ## A ViewModel over the real task service (`real_service`) over
+  ## `store`: what the demo apps' entry points run. The service answers on
+  ## the next turn of the event loop.
+  newTaskAppVM(newTaskService(store), filter, draft)
+
 proc newTaskAppVM*(): TaskAppVM =
   ## A ViewModel over the stand-in with an empty store and no network
   ## delay: every answer arrives on the next turn of the event loop, so a

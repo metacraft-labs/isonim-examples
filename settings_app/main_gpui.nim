@@ -76,7 +76,7 @@ when isMainModule:
     import isonim_gpui/window
     createRoot proc(dispose: proc()) =
       let catalog = buildDemoSettingsCatalog()
-      let settingsVm = newSettingsVM(catalog)
+      let settingsVm = newSettingsVM(newSettingsStore(catalog), catalog)
       let root = runSettingsApp(settingsVm)
       discard root
       var win = createWindow("Settings - IsoNim GPUI", 800.0, 600.0)
@@ -87,7 +87,7 @@ when isMainModule:
   else:
     createRoot proc(dispose: proc()) =
       let catalog = buildDemoSettingsCatalog()
-      let settingsVm = newSettingsVM(catalog)
+      let settingsVm = newSettingsVM(newSettingsStore(catalog), catalog)
       let root = runSettingsApp(settingsVm)
       echo "Settings app GPUI mounted; root.childCount=", childCount(root)
       echo "Groups: ", catalog.groups.len

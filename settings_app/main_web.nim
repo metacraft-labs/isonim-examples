@@ -65,7 +65,7 @@ proc buildSettingsApp*(r: MockRenderer; vm: SettingsVM): MockNode =
 
 when isMainModule:
   let catalog = buildDemoSettingsCatalog()
-  let settingsVm = newSettingsVM(catalog)
+  let settingsVm = newSettingsVM(newSettingsStore(catalog), catalog)
   let r = MockRenderer()
   let root = buildSettingsApp(r, settingsVm)
   echo "Settings app web mounted; root.tag=", root.tag

@@ -42,7 +42,7 @@ proc runTaskApp*(h: TerminalTestHarness; vm: TaskAppVM): TerminalNode =
   rootRef
 
 when isMainModule:
-  let appVm = newTaskAppVM()
+  let appVm = newTaskAppVM(newTaskStore())
   let h = newTerminalTestHarness(60, 12)
   discard runTaskApp(h, appVm)
   echo "Task app TUI mounted (", h.cols, "x", h.rows, ")."

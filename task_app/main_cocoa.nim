@@ -59,7 +59,7 @@ when defined(macosx):
     when defined(cocoaGui):
       import isonim_cocoa/appkit/window as cocoa_window
       createRoot proc(dispose: proc()) =
-        let appVm = newTaskAppVM()
+        let appVm = newTaskAppVM(newTaskStore())
         let root = runTaskApp(appVm)
         discard cocoa_window.sharedApplication()
         let win = cocoa_window.newNSWindow(100.0, 100.0, 800.0, 600.0)
@@ -73,7 +73,7 @@ when defined(macosx):
         dispose()
     else:
       createRoot proc(dispose: proc()) =
-        let appVm = newTaskAppVM()
+        let appVm = newTaskAppVM(newTaskStore())
         let root = runTaskApp(appVm)
         let r = CocoaRenderer()
         echo "Task app Cocoa mounted; root.childCount=", r.childCount(root)

@@ -127,6 +127,13 @@ proc newSettingsVM*(services: SettingsServices; catalog: SettingsCatalog;
       vm.values.loadState)
     vm
 
+proc newSettingsVM*(store: SettingsStore; catalog: SettingsCatalog;
+                    activeGroup = ""): SettingsVM =
+  ## A ViewModel over the real settings service (`real_service`) over
+  ## `store`, for the items of `catalog`: what the demo apps' entry points
+  ## run. The service answers on the next turn of the event loop.
+  newSettingsVM(newSettingsService(store), catalog, activeGroup)
+
 proc newSettingsVM*(catalog: SettingsCatalog): SettingsVM =
   ## A ViewModel over the stand-in with `catalog`'s defaults and no network
   ## delay. The defaults are shown from the start; the stand-in's answer

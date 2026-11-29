@@ -84,7 +84,7 @@ proc runSettingsApp*(h: TerminalTestHarness;
 
 when isMainModule:
   let catalog = buildDemoSettingsCatalog()
-  let settingsVm = newSettingsVM(catalog)
+  let settingsVm = newSettingsVM(newSettingsStore(catalog), catalog)
   let h = newTerminalTestHarness(80, 24)
   discard runSettingsApp(h, settingsVm)
   echo "Settings app TUI mounted (", h.cols, "x", h.rows, ")."

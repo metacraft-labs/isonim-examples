@@ -84,7 +84,8 @@ when defined(macosx):
     # The ViewModel is built outside the View's root: the root owns only
     # the View (`services/view_root`), which `isonim_settings_stop`
     # disposes.
-    iosSettingsVm = newSettingsVM(buildDemoSettingsCatalog())
+    let catalog = buildDemoSettingsCatalog()
+    iosSettingsVm = newSettingsVM(newSettingsStore(catalog), catalog)
     if iosSettingsView.isNil: iosSettingsView = newViewRoot()
     iosSettingsView.mount proc() =
       # The root stays after this call returns: the subscriptions
@@ -142,7 +143,7 @@ when defined(macosx):
   when isMainModule:
     createRoot proc(dispose: proc()) =
       let catalog = buildDemoSettingsCatalog()
-      let settingsVm = newSettingsVM(catalog)
+      let settingsVm = newSettingsVM(newSettingsStore(catalog), catalog)
       let root = settings_app.runSettingsApp(settingsVm)
       let r = UIKitRenderer()
       echo "Settings app iOS entry mounted; root.childCount=",

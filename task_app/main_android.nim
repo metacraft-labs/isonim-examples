@@ -149,12 +149,13 @@ when defined(android) or defined(mockJni):
       template cmd(i: JInt): cmdbuf.UICommand = cmdbuf.commandBuffer[i]
 
       proc newInboxTaskVM(): TaskAppVM =
-        ## The ViewModel the on-device demo opens with: over the task
-        ## stand-in with the three sample tasks (`InboxTasks`), so it shows
-        ## a populated inbox instead of the "(no tasks yet)" placeholder.
-        ## The stand-in answers with a settled future: one drain of the
-        ## event loop shows the inbox before the tree is built.
-        result = newTaskAppVM(newTaskStandIn(taskStandInParams()))
+        ## The ViewModel the on-device demo opens with: over the real task
+        ## service over a store holding the three sample tasks
+        ## (`InboxTasks`), so it shows a populated inbox instead of the
+        ## "(no tasks yet)" placeholder. The service answers with a settled
+        ## future: one drain of the event loop shows the inbox before the
+        ## tree is built.
+        result = newTaskAppVM(fixtureStore(InboxTasks))
         drainPlatformCallbacks()
 
       proc buildTaskAppUI(env: JNIEnvPtr; cls: JClass): JInt
@@ -393,7 +394,7 @@ when defined(android) or defined(mockJni):
         dispose()
     else:
       createRoot proc(dispose: proc()) =
-        let appVm = newTaskAppVM()
+        let appVm = newTaskAppVM(newTaskStore())
         let root = runTaskApp(appVm)
         let r = AndroidRenderer()
         echo "Task app Android mounted; root.childCount=", r.childCount(root)

@@ -308,12 +308,18 @@ task_app/editor_states.nim  # each task story: stand-in params + profile
 - On Android, rebuilding the screen disposes of the previous View's root
   (`services/view_root.nim`, shared with the settings app) while the
   ViewModel is kept.
+- The app's entry points (`task_app/main_*.nim`) run the real service over
+  a store, `newTaskAppVM(store)`, as a product does; the stand-in is the
+  editor's. `newTaskAppVM()` (the stand-in, empty) stays for renderer
+  tests.
 - Tests: `tests/test_task_app_vm_with_mocks.nim` (a recording mock whose
   answers the test settles in any order), `tests/test_task_app_async_vm.nim`
   and `tests/test_vm_round_trip.nim` (the real service behind the network
   simulator), `tests/test_task_app_editor_states.nim` (every state),
   `tests/test_task_android_view_root.nim`,
-  `tests/test_task_measure_readiness.nim`.
+  `tests/test_task_measure_readiness.nim`,
+  `tests/test_product_roots_real_service.nim` (the entry points of both
+  apps).
 
 ## The settings app over the same practice
 
@@ -363,6 +369,9 @@ settings_app/editor_states.nim  # each settings story: stand-in params + profile
   "ToggleItem / On" shows the toggle on.
 - On Android, rebuilding the screen disposes of the previous View's root
   (`services/view_root.nim`) while the ViewModel is kept.
+- The app's entry points (`settings_app/main_*.nim`) run the real service
+  over a store holding the catalog's defaults, `newSettingsVM(store,
+  catalog)`; the stand-in is the editor's.
 - No settings View shows the loading or error state yet; `valuesState`,
   `loading`, `pendingOps` and `lastError` are there for one.
 - Tests: `tests/test_settings_vm_with_mocks.nim` (a recording mock),

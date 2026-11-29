@@ -56,7 +56,7 @@ when isMainModule:
   when defined(freyaGui):
     import isonim_freya/window
     createRoot proc(dispose: proc()) =
-      let appVm = newTaskAppVM()
+      let appVm = newTaskAppVM(newTaskStore())
       let root = runTaskApp(appVm)
       discard root
       var win = createWindow("Task Manager - IsoNim Freya", 800.0, 600.0)
@@ -66,7 +66,7 @@ when isMainModule:
       dispose()
   else:
     createRoot proc(dispose: proc()) =
-      let appVm = newTaskAppVM()
+      let appVm = newTaskAppVM(newTaskStore())
       let root = runTaskApp(appVm)
       echo "Task app Freya mounted; root.childCount=", childCount(root)
       appVm.setInputText("first")

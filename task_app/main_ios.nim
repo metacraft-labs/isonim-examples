@@ -52,18 +52,19 @@ when defined(macosx):
     buildTaskApp(r, vm)
 
   proc newInboxTaskVM*(): TaskAppVM =
-    ## The ViewModel the on-device demo opens with: over the task stand-in
-    ## with the three sample tasks (`InboxTasks`), so it shows a populated
-    ## inbox instead of the "(no tasks yet)" placeholder. Mirrors the
-    ## Android composition root in `task_app/main_android.nim` so the
-    ## cross-mobile comparison reads as the same demo.
+    ## The ViewModel the on-device demo opens with: over the real task
+    ## service over a store holding the three sample tasks (`InboxTasks`),
+    ## so it shows a populated inbox instead of the "(no tasks yet)"
+    ## placeholder. Mirrors the Android composition root in
+    ## `task_app/main_android.nim` so the cross-mobile comparison reads as
+    ## the same demo.
     ##
-    ## The stand-in answers with a settled future, delivered on the next
+    ## The service answers with a settled future, delivered on the next
     ## turn of the event loop. Nim runs here as a library inside the Stream
     ## app, whose run loop never turns that event loop, so the entry turns
     ## it once, by hand, before the tree is built and the first frame is
     ## captured: without it the inbox would never be shown.
-    result = newTaskAppVM(newTaskStandIn(taskStandInParams()))
+    result = newTaskAppVM(fixtureStore(InboxTasks))
     drainPlatformCallbacks()
 
   # ----------------------------------------------------------------------------

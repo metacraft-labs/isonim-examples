@@ -34,7 +34,7 @@ proc buildTaskApp*(r: MockRenderer; vm: TaskAppVM): MockNode =
   renderTaskApp(r, vm)
 
 when isMainModule:
-  let appVm = newTaskAppVM()
+  let appVm = newTaskAppVM(newTaskStore())
   let r = MockRenderer()
   let root = buildTaskApp(r, appVm)
   echo "Task app web mounted; root.tag=", root.tag

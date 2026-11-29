@@ -78,7 +78,7 @@ when isMainModule:
     import isonim_freya/window
     createRoot proc(dispose: proc()) =
       let catalog = buildDemoSettingsCatalog()
-      let settingsVm = newSettingsVM(catalog)
+      let settingsVm = newSettingsVM(newSettingsStore(catalog), catalog)
       let root = runSettingsApp(settingsVm)
       discard root
       var win = createWindow("Settings - IsoNim Freya", 800.0, 600.0)
@@ -89,7 +89,7 @@ when isMainModule:
   else:
     createRoot proc(dispose: proc()) =
       let catalog = buildDemoSettingsCatalog()
-      let settingsVm = newSettingsVM(catalog)
+      let settingsVm = newSettingsVM(newSettingsStore(catalog), catalog)
       let root = runSettingsApp(settingsVm)
       echo "Settings app Freya mounted; root.childCount=", childCount(root)
       echo "Groups: ", catalog.groups.len
