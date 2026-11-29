@@ -188,8 +188,7 @@ when defined(macosx) or defined(linux):
           settingsAppVm = newSettingsVM(catalog)
           mockRoot = settings_android.buildSettingsApp(mockR, settingsAppVm)
         else:
-          taskAppVm = newTaskAppVM()
-          seedTaskInboxDefaults(taskAppVm)
+          taskAppVm = newLauncherTaskVM()
           mockRoot = task_android.buildTaskApp(mockR, taskAppVm)
 
         var dynamicW = w

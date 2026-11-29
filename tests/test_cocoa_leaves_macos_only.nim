@@ -53,15 +53,15 @@ when defined(macosx):
       ## EX-M23c follow-up: this test was failing under the old
       ## imperative `rerender(vm)` pattern because the click handler
       ## fired `rerender` synchronously, before the async
-      ## `db.saveTask` chain settled — so the rendered tree never
+      ## `saveTask` chain settled — so the rendered tree never
       ## reflected the new task. With the reactive leaves
       ## (`createRenderEffect + forEachKeyed`) the rendered tree
-      ## reacts to `vm.tasks.data` settling, so the test now drives
+      ## reacts to `vm.tasks` settling, so the test now drives
       ## the same `AsyncDriver` pattern used by the GPUI / Freya
       ## end-to-end tests (`drv.flush()` after every action).
       let drv = newAsyncDriver()
       defer: drv.shutdown()
-      let vm = newTaskAppVM(drv.db)
+      let vm = newTaskAppVM(drv.taskServices)
       let root = cocoa_app.runTaskApp(vm)
       drv.flush()
       let r = CocoaRenderer()
@@ -148,7 +148,7 @@ when defined(macosx):
       check r.getAttribute(s.filterButtons[2], "class") == "selected"
 
       # ── 5. Empty-state placeholder for a fresh VM.
-      let vm2 = newTaskAppVM(newFakeDb(seed = 99))
+      let vm2 = newTaskAppVM(newTaskStandIn(taskStandInParams(tasks = @[])).withNetwork(DemoNetwork, seed = 99))
       let root2 = cocoa_app.runTaskApp(vm2)
       drv.flush()
       check pointer(root2) != nil

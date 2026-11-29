@@ -49,8 +49,7 @@ when defined(macosx):
         settingsAppVm = newSettingsVM(catalog)
         root = settings_cocoa.buildSettingsApp(r, settingsAppVm)
       else:
-        taskAppVm = newTaskAppVM()
-        seedTaskInboxDefaults(taskAppVm)
+        taskAppVm = newLauncherTaskVM()
         root = task_cocoa.buildTaskApp(r, taskAppVm)
 
       var dynamicW = w

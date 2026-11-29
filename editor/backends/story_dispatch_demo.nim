@@ -2,15 +2,17 @@
 ## mutation logic for the four native launchers (TUI / GPUI / Freya /
 ## Cocoa) and the Android host-side launcher.
 ##
-## The renderer-specific launchers each maintain a single live
-## `TaskAppVM` / `SettingsVM` across `select-story` events; the
-## procs here reconfigure that VM (filter / active group / seed
-## tasks) so the user-visible composition root reflects the
-## requested story. This preserves the rendered surface and keeps
-## the bridge's manifestKey-driven cadence intact.
+## The renderer-specific launchers each mount one live `TaskAppVM` /
+## `SettingsVM` and keep it across `select-story` events, so the rendered
+## surface and the bridge's manifestKey-driven cadence stay intact.
 ##
-## Spec: RS-M12 § *Scope* —
-## ``isonim-specs/isonim-render-stream.status.org``.
+## Task app: the launcher's ViewModel runs over the task stand-in
+## (`newLauncherTaskVM`). A task story is one of the app's editor states
+## (`task_app/editor_states.nim`); selecting it puts the ViewModel over
+## that state's stand-in — its tasks, its failing operations and its
+## network profile, as the editor's web preview does — opens the state's
+## filter and draft, and reads the list again. The ViewModel's signals
+## are never written from here.
 
 import std/[json, strutils]
 
@@ -22,6 +24,7 @@ import isonim_render_serve
 
 import task_app/core/vm as task_vm
 import task_app/core/story_ids as task_ids
+import task_app/editor_states as task_states
 import settings_app/core/vm as settings_vm
 import settings_app/core/story_ids as settings_ids
 
@@ -29,88 +32,78 @@ import settings_app/core/story_ids as settings_ids
 # Task app story dispatch.
 # ---------------------------------------------------------------------------
 
-proc drainOps() =
-  ## The task_app VM uses an async DB; every write requires the
-  ## platform event-loop to advance one tick before the resource
-  ## refreshes. Without this drain the launcher's reactive graph
-  ## would never see the new task list and the bridge's
-  ## manifestKey-driven cadence would never re-emit. We drain
-  ## generously (10 iterations) because a single addTask can chain
-  ## save → onComplete → refresh → fetch → onComplete steps.
-  for _ in 0 ..< 10:
-    drainPlatformCallbacks()
+type
+  LauncherTaskBackend = ref object
+    ## The services behind one launcher ViewModel: the stand-in of the
+    ## story shown now. A launcher keeps one ViewModel across stories (the
+    ## bridge's cadence depends on it), so the ViewModel is given services
+    ## that forward to `current`, and a story replaces `current`.
+    current: TaskServices
 
-proc seedTaskInboxDefaults*(vm: TaskAppVM) =
-  ## Plant the three sample tasks every launcher mounts at startup.
-  ## Kept public so a launcher's pre-RS-M12 mount path can call it
-  ## directly.
-  vm.addTask("Buy groceries"); drainOps()
-  vm.addTask("Walk the dog"); drainOps()
-  vm.addTask("Ship EX-M14"); drainOps()
+var launcherBackends {.threadvar.}:
+  seq[tuple[vm: TaskAppVM, backend: LauncherTaskBackend]]
+  ## The backend behind each launcher ViewModel.
 
-proc clearTaskState*(vm: TaskAppVM) =
-  let snapshot = vm.tasks.data.val
-  for t in snapshot:
-    vm.removeTask(t.id)
-    drainOps()
+proc backendOf(vm: TaskAppVM): LauncherTaskBackend =
+  for entry in launcherBackends:
+    if entry.vm == vm: return entry.backend
 
-proc seedTaskTwoActive(vm: TaskAppVM) =
-  vm.addTask("Pick up groceries"); drainOps()
-  vm.addTask("Reply to design feedback"); drainOps()
-  vm.setFilter(fmAll)
+proc forwarding(b: LauncherTaskBackend): TaskServices =
+  ## Services that call whichever stand-in `b` holds at the time of the call.
+  TaskServices(
+    loadTasks: proc(): PlatformFuture[seq[Task]] = b.current.loadTasks(),
+    saveTask: proc(task: Task): PlatformFuture[Task] = b.current.saveTask(task),
+    deleteTask: proc(id: int): PlatformFuture[bool] = b.current.deleteTask(id),
+    clearCompleted: proc(): PlatformFuture[int] = b.current.clearCompleted())
 
-proc seedTaskMixed(vm: TaskAppVM) =
-  vm.addTask("Pick up groceries"); drainOps()
-  vm.addTask("Reply to design feedback"); drainOps()
-  let tasks = vm.tasks.data.val
-  if tasks.len >= 2:
-    vm.toggleTask(tasks[1].id); drainOps()
+proc standInFor(state: TaskEditorState): TaskServices =
+  ## The stand-in of `state`, behind its network profile. With no network
+  ## to simulate, the stand-in answers directly, so one turn of the event
+  ## loop shows its answer.
+  result = newTaskStandIn(state.params)
+  if state.profile != InstantNetwork:
+    result = result.withNetwork(state.profile)
+
+proc settle() =
+  ## An instant stand-in answers on the next turn of the event loop; run
+  ## that turn now, so the launcher's next frame shows the answer. Answers
+  ## behind a simulated network arrive later, through the launcher's own
+  ## event loop.
+  drainPlatformCallbacks()
+
+proc newLauncherTaskVM*(): TaskAppVM =
+  ## The ViewModel a launcher mounts: over the Inbox state's stand-in
+  ## (`InboxTasks`, instant), which is read before the first frame.
+  var inbox: TaskEditorState
+  doAssert findTaskEditorState(task_ids.TaskAppPagesInbox, inbox),
+    "the task app's editor states have no Inbox page"
+  let backend = LauncherTaskBackend(current: standInFor(inbox))
+  result = newTaskAppVM(backend.forwarding, inbox.filter, inbox.draft)
+  launcherBackends.add (vm: result, backend: backend)
+  settle()
+
+proc showTaskState(vm: TaskAppVM; state: TaskEditorState) =
+  let backend = vm.backendOf
+  if backend == nil:
+    stderr.writeLine "launcher: task ViewModel not built by newLauncherTaskVM"
+    return
+  backend.current = standInFor(state)
+  vm.setFilter(state.filter)
+  vm.setInputText(state.draft)
+  vm.refreshTasks()
+  settle()
 
 proc applyTaskStory*(vm: TaskAppVM; storyId: string) =
-  ## RS-M12 task_app story-id → VM-state mapping. Story IDs that
-  ## aren't specialised fall back to "Inbox defaults" with a stderr
-  ## warning so the user can observe which IDs need explicit
-  ## handling.
+  ## Show the editor state of `storyId`. Story ids without a state (flows,
+  ## foundations) fall back to the Inbox with a stderr warning so the user
+  ## can observe which ids need explicit handling.
   if vm == nil: return
-  clearTaskState(vm)
-  case storyId
-  of task_ids.TaskAppPagesInbox:
-    seedTaskInboxDefaults(vm)
-    vm.setFilter(fmAll)
-  of task_ids.TaskAppPagesToday:
-    seedTaskInboxDefaults(vm)
-    vm.setFilter(fmActive)
-  of task_ids.TaskAppPagesCompleted:
-    seedTaskInboxDefaults(vm)
-    let tasks = vm.tasks.data.val
-    for t in tasks:
-      vm.toggleTask(t.id); drainOps()
-    vm.setFilter(fmCompleted)
-  of task_ids.TaskAppTaskListEmpty, task_ids.TaskAppTaskInputEmpty:
-    vm.setFilter(fmAll)
-  of task_ids.TaskAppTaskListTwoActive:
-    seedTaskTwoActive(vm)
-  of task_ids.TaskAppTaskListMixedCompletion:
-    seedTaskMixed(vm)
-  of task_ids.TaskAppFilterBarAllSelected:
-    seedTaskInboxDefaults(vm); vm.setFilter(fmAll)
-  of task_ids.TaskAppFilterBarActiveSelected:
-    seedTaskInboxDefaults(vm); vm.setFilter(fmActive)
-  of task_ids.TaskAppFilterBarCompletedSelected:
-    seedTaskInboxDefaults(vm)
-    let tasks = vm.tasks.data.val
-    if tasks.len > 0:
-      vm.toggleTask(tasks[0].id); drainOps()
-    vm.setFilter(fmCompleted)
-  of task_ids.TaskAppSummaryBarActiveOnly:
-    vm.addTask("One thing left"); drainOps()
-    vm.setFilter(fmAll)
-  of task_ids.TaskAppSummaryBarWithCompleted:
-    seedTaskMixed(vm)
-  else:
+  var state: TaskEditorState
+  if not findTaskEditorState(storyId, state):
     stderr.writeLine "launcher: unknown task_app storyId \"" &
                       storyId & "\" — falling back to Inbox defaults"
-    seedTaskInboxDefaults(vm)
+    discard findTaskEditorState(task_ids.TaskAppPagesInbox, state)
+  vm.showTaskState(state)
 
 # ---------------------------------------------------------------------------
 # Settings app story dispatch.
@@ -157,7 +150,7 @@ proc applyTaskMutation*(vm: TaskAppVM; target, key: string;
       let idStr = target[TaskRowPrefix.len .. ^1]
       let id = parseInt(idStr)
       vm.toggleTask(id)
-      drainOps()
+      settle()
     except ValueError:
       discard
   else:

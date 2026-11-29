@@ -427,6 +427,12 @@ editor-serve-all: editor-build build-backends
 test-browser-conversation: editor-build
     cd tests/browser && npx playwright test -c playwright.config.conversation.ts
 
+# The task app's editor stories, mounted live over the stand-in services.
+# Needs only the editor bundle and its server (no launchers); serves on
+# port 8192. One-time setup: `cd tests/browser && npm ci`.
+test-browser-task: editor-build
+    cd tests/browser && npx playwright test -c playwright.config.task.ts
+
 # Screenshot all editor views at all sizes -> build/editor/screenshots/.
 editor-screenshot:
     node tools/editor-screenshot.mjs

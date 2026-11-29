@@ -104,7 +104,7 @@ proc scenarioBasicLifecycle(): Scenario =
       vm.addTask("alpha"); drv.flush()
       vm.addTask("beta"); drv.flush()
       vm.addTask("gamma"); drv.flush()
-      vm.toggleTask(vm.tasks.data.val[0].id); drv.flush()
+      vm.toggleTask(vm.tasks.val[0].id); drv.flush()
       vm.setFilter(fmActive))
 
 proc scenarioEmpty(): Scenario =
@@ -120,9 +120,9 @@ proc scenarioAllCompleted(): Scenario =
       vm.addTask("one"); drv.flush()
       vm.addTask("two"); drv.flush()
       vm.addTask("three"); drv.flush()
-      vm.toggleTask(vm.tasks.data.val[0].id); drv.flush()
-      vm.toggleTask(vm.tasks.data.val[1].id); drv.flush()
-      vm.toggleTask(vm.tasks.data.val[2].id); drv.flush()
+      vm.toggleTask(vm.tasks.val[0].id); drv.flush()
+      vm.toggleTask(vm.tasks.val[1].id); drv.flush()
+      vm.toggleTask(vm.tasks.val[2].id); drv.flush()
       vm.setFilter(fmCompleted))
 
 proc scenarioToggleThrash(): Scenario =
@@ -130,7 +130,7 @@ proc scenarioToggleThrash(): Scenario =
     name: "D: toggle thrash (1 task, 5 toggles -> completed=true)",
     script: proc(vm: TaskAppVM; drv: AsyncDriver) =
       vm.addTask("flippy"); drv.flush()
-      let id = vm.tasks.data.val[0].id
+      let id = vm.tasks.val[0].id
       for _ in 0 ..< 5:
         vm.toggleTask(id); drv.flush())
 
@@ -143,9 +143,9 @@ proc scenarioFilterPersistence(): Scenario =
       vm.addTask("t3"); drv.flush()
       vm.addTask("t4"); drv.flush()
       vm.addTask("t5"); drv.flush()
-      vm.toggleTask(vm.tasks.data.val[0].id); drv.flush()
-      vm.toggleTask(vm.tasks.data.val[2].id); drv.flush()
-      vm.toggleTask(vm.tasks.data.val[4].id); drv.flush()
+      vm.toggleTask(vm.tasks.val[0].id); drv.flush()
+      vm.toggleTask(vm.tasks.val[2].id); drv.flush()
+      vm.toggleTask(vm.tasks.val[4].id); drv.flush()
       vm.setFilter(fmActive))
 
 # The five scenarios are also collected into a sequence so future
@@ -267,14 +267,14 @@ when defined(android):
 proc runScenarioAcrossDrivers(s: Scenario): seq[VMSnapshot] =
   ## Run a scenario through every registered renderer driver and
   ## collect the per-renderer terminal VM snapshot. Each driver gets
-  ## its own `AsyncDriver` (fresh fake-time context + fresh fake_db
+  ## its own `AsyncDriver` (fresh fake-time context + fresh task store
   ## with a fixed seed), so the per-renderer latency sequence is
   ## byte-identical across renderers — the parity assertion holds
   ## regardless of which renderer drove the same scripted operations.
   result = @[]
   for d in drivers:
     let drv = newAsyncDriver(seed = 42)
-    let vm = newTaskAppVM(drv.db)
+    let vm = newTaskAppVM(drv.taskServices)
     d.mountAndDrive(vm, drv, s.script)
     result.add vmSnapshot(vm)
     drv.shutdown()
@@ -284,9 +284,9 @@ proc assertParity(s: Scenario; snaps: seq[VMSnapshot]) =
   for i in 1 ..< snaps.len:
     if snaps[i] != snaps[0]:
       let drvA = newAsyncDriver(seed = 42)
-      let vmA = newTaskAppVM(drvA.db)
+      let vmA = newTaskAppVM(drvA.taskServices)
       let drvB = newAsyncDriver(seed = 42)
-      let vmB = newTaskAppVM(drvB.db)
+      let vmB = newTaskAppVM(drvB.taskServices)
       drvA.flush(); drvB.flush()
       s.script(vmA, drvA); s.script(vmB, drvB)
       let jsonA = vmSnapshotJson(vmA)
@@ -385,7 +385,7 @@ suite "EX-M7: cross-renderer VM-parity across all available renderers":
     var jsons: seq[string] = @[]
     for d in drivers:
       let drv = newAsyncDriver(seed = 42)
-      let vm = newTaskAppVM(drv.db)
+      let vm = newTaskAppVM(drv.taskServices)
       d.mountAndDrive(vm, drv, s.script)
       jsons.add vmSnapshotJson(vm).pretty
       drv.shutdown()

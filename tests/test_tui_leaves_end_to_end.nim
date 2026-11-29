@@ -31,7 +31,7 @@ suite "EX-M2: migrated TUI leaves drive the real-stack pipeline":
   test "scripted scenario: add, toggle, filter — VM and tree stay in sync":
     let drv = newAsyncDriver()
     defer: drv.shutdown()
-    let vm = newTaskAppVM(drv.db)
+    let vm = newTaskAppVM(drv.taskServices)
     let h = newTerminalTestHarness(60, 14)
     let root = runTaskApp(h, vm)
     drv.flush()
@@ -75,7 +75,7 @@ suite "EX-M2: migrated TUI leaves drive the real-stack pipeline":
     check summaryText == "3 of 3 remaining"
 
     # ── 2. Toggle the first task → it becomes [x] and active drops by 1.
-    let firstId = vm.tasks.data.val[0].id
+    let firstId = vm.tasks.val[0].id
     vm.toggleTask(firstId); drv.flush()
 
     check vm.activeCount == 2
@@ -118,7 +118,7 @@ suite "EX-M2: migrated TUI leaves drive the real-stack pipeline":
     check s.filterButtons[2].selected == true
 
     # ── 5. Empty-state placeholder for an unused filter.
-    let vm2 = newTaskAppVM(newFakeDb(seed = 99))
+    let vm2 = newTaskAppVM(newTaskStandIn(taskStandInParams(tasks = @[])).withNetwork(DemoNetwork, seed = 99))
     let h2 = newTerminalTestHarness(60, 14)
     discard runTaskApp(h2, vm2)
     drv.flush()

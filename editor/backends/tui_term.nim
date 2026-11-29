@@ -172,8 +172,7 @@ proc runTuiTerm(args: LauncherArgs) =
       settingsAppVm = newSettingsVM(catalog)
       discard settings_tui.runSettingsApp(harness, settingsAppVm)
     else:
-      taskAppVm = newTaskAppVM()
-      seedTaskInboxDefaults(taskAppVm)
+      taskAppVm = newLauncherTaskVM()
       discard task_tui.runTaskApp(harness, taskAppVm)
     harness.flush()
 

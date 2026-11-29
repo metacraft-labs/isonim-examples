@@ -82,8 +82,7 @@ proc runTuiDemo(cfg: LauncherConfig) =
       let catalog = buildDemoSettingsCatalog()
       settingsAppVm = newSettingsVM(catalog)
     else:
-      taskAppVm = newTaskAppVM()
-      seedTaskInboxDefaults(taskAppVm)
+      taskAppVm = newLauncherTaskVM()
 
     # NH-M1 reactive mount. The two resets reproduce, per branch, exactly what
     # the previous `runSettingsApp` / `runTaskApp` + `TerminalTestHarness.mount`
