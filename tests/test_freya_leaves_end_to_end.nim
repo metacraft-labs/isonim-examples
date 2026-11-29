@@ -51,7 +51,7 @@ suite "EX-M4: Freya leaves drive the canonical core through the real shim":
   test "scripted scenario: add 3, toggle 1, filter switches stay consistent":
     let drv = newAsyncDriver()
     defer: drv.shutdown()
-    let vm = newTaskAppVM(drv.db)
+    let vm = newTaskAppVM(drv.taskServices)
     let root = freya_app.runTaskApp(vm)
     drv.flush()
 
@@ -83,7 +83,7 @@ suite "EX-M4: Freya leaves drive the canonical core through the real shim":
     vm.setInputText("review pr")
     fireEvent(s.addBtn, "click"); drv.flush()
 
-    check vm.tasks.data.val.len == 3
+    check vm.tasks.val.len == 3
     check vm.activeCount == 3
     check vm.completedCount == 0
     check childCount(s.listNode) == 3
@@ -109,7 +109,7 @@ suite "EX-M4: Freya leaves drive the canonical core through the real shim":
     check toggleBtn0 != nil
     fireEvent(toggleBtn0, "click"); drv.flush()
 
-    check vm.tasks.data.val[0].completed == true
+    check vm.tasks.val[0].completed == true
     check vm.activeCount == 2
     check vm.completedCount == 1
     # After re-render, the matching row carries the on-state `✓` marker
@@ -148,7 +148,7 @@ suite "EX-M4: Freya leaves drive the canonical core through the real shim":
     check getAttribute(s.filterButtons[2], "class") == "selected"
 
     # ── 5. Empty-state placeholder for a fresh VM.
-    let vm2 = newTaskAppVM(newFakeDb(seed = 99))
+    let vm2 = newTaskAppVM(newTaskStandIn(taskStandInParams(tasks = @[])).withNetwork(DemoNetwork, seed = 99))
     let root2 = freya_app.runTaskApp(vm2)
     drv.flush()
     check root2 != nil
@@ -163,7 +163,7 @@ suite "EX-M4: Freya leaves drive the canonical core through the real shim":
     ## RS-M4 streaming bridge later) treats the leaf tree as valid.
     let drv = newAsyncDriver()
     defer: drv.shutdown()
-    let vm = newTaskAppVM(drv.db)
+    let vm = newTaskAppVM(drv.taskServices)
     let root = freya_app.runTaskApp(vm)
     drv.flush()
     vm.setInputText("first")

@@ -135,8 +135,8 @@ right-edge strip exposes the View / Comment / Edit mode toggle.
 Per-backend dispatch convention: one launcher per Linux backend
 (`build/backends/isonim-examples-{web,tui,gpui,freya}`). Each
 launcher constructs the real demo Layer-4 composition for its
-renderer (a `TaskAppVM` seeded with three sample tasks, or the
-`SettingsVM` with the demo catalog when `--demo=settings`), wraps
+renderer (a `TaskAppVM` over the task stand-in, opening on three sample
+tasks, or the `SettingsVM` with the demo catalog when `--demo=settings`), wraps
 the resulting tree in the matching `isonim-render-serve` adapter
 (TUI rasteriser, GPUI tree raster, Freya tree raster, web stub
 fingerprint), and streams real demo frames to the bridge.
@@ -257,24 +257,63 @@ prints the readiness marks per profile as JSON:
 nim c -r --path:tests tests/test_conversation_headless_integration.nim
 ```
 
+## The task app over the same practice
+
+`task_app/` follows the same shape, for a screen with one read (the task
+list) and several writes:
+
+```text
+task_app/core/
+  services.nim          # TaskServices: load, save, delete, clear completed
+  real_service.nim      # TaskStore and the service over it (no latency)
+  standin.nim           # the ONE stand-in, parametric (tasks, failures)
+  network_services.nim  # the interface behind a simulated connection
+  vm.nim                # the ViewModel
+task_app/editor_states.nim  # each task story: stand-in params + profile
+```
+
+- The list is an async value over `loadTasks`; `listState` (`loading`,
+  `refreshing`, `ready`, `failed`) and `loading` (a read in flight) are
+  derived from it. A write reads the list again quietly once it has
+  answered, so the old list stays shown, and the answer to a replaced read
+  never shows.
+- Writes run side by side, and `pendingOps` counts those in flight. That
+  count is kept by one helper in `vm.nim`, from each write's outcome; it is
+  not an action from `isonim/services/actions`, because an action runs its
+  calls one at a time per lane and tells only whether it is busy.
+- Each task story (the pages, and the TaskInput / FilterBar / TaskList /
+  SummaryBar component stories) is an editor state. The native launchers
+  keep one ViewModel and show a story by putting it over that state's
+  stand-in (its tasks, failing operations and network profile), opening its
+  filter and draft and reading the list again
+  (`editor/backends/story_dispatch_demo.nim`).
+- Tests: `tests/test_task_app_vm_with_mocks.nim` (a recording mock whose
+  answers the test settles in any order), `tests/test_task_app_async_vm.nim`
+  and `tests/test_vm_round_trip.nim` (the real service behind the network
+  simulator), `tests/test_task_app_editor_states.nim` (every state).
+
 ## Testing async ViewModels
 
 The canonical example is `tests/test_async_perf_demo.nim`. Read it to
 learn the pattern:
 
 1. Install a `FakeAsyncContext` from nim-everywhere.
-2. Construct an `AsyncDriver` bundling the fake clock + a seeded
-   `FakeDb` (helper at `tests/helpers/async_drive.nim`).
-3. Mount the VM with the driver's db.
+2. Construct an `AsyncDriver` (`tests/helpers/async_drive.nim`): the fake
+   clock, the task app's services (the real task service over
+   `drv.store`, behind the network simulator with a seeded 30-50 ms
+   connection; `drv.scriptFailure` makes an operation's next calls fail)
+   and the settings app's seeded `FakeDb` (`drv.db`).
+3. Construct the VM over the driver's services
+   (`newTaskAppVM(drv.taskServices)`, `newSettingsVM(drv.db)`).
 4. After each VM action, call `drv.flush()` to advance the clock and
    drain pending callbacks.
 5. Assert against VM signals — they reflect the post-async state.
 
 The headline assertion: 100 mixed simulated ops complete in <100 ms
 wall-clock, even though each op nominally takes 30-50 ms. Fake time
-short-circuits the sleep, but every other path (signal propagation,
-generation-counter guard for out-of-order completions, error handling)
-runs through the real reactive graph.
+replaces the clock, but every other path (signal propagation, the guard
+against out-of-order answers, error handling) runs through the real
+reactive graph.
 
 ## Specs
 

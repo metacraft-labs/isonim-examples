@@ -5,7 +5,7 @@
 ## C-ABI entry point callable from the Stream app's
 ## `FrameStreamingViewController.swift`. The Swift side hands a
 ## `UIView` pointer plus the on-device safe-area metrics; the Nim side
-## constructs the demo's `TaskAppVM`, seeds it with the brief's three
+## constructs the demo's `TaskAppVM` over the task stand-in with the three
 ## sample tasks, mounts the view template against the `UIKitRenderer`,
 ## and attaches the resulting `UIView` subtree to the host view.
 ##
@@ -30,7 +30,6 @@ when defined(macosx):
 
   import task_app/core/vm
   import task_app/ios/leaves
-  import services/fake_db as task_fake_db
 
   export uikit_renderer, vm, leaves
 
@@ -51,40 +50,19 @@ when defined(macosx):
     let r = UIKitRenderer(engine: engine)
     buildTaskApp(r, vm)
 
-  proc seedAppVmDefaults*(vm: TaskAppVM) =
-    ## Plant the three sample tasks the brief mandates so the on-device
-    ## demo opens with a populated inbox instead of the "(no tasks
-    ## yet)" placeholder. Mirrors the Android composition root's
-    ## seeder in `task_app/main_android.nim` so the cross-mobile
-    ## comparison reads as the same demo.
+  proc newInboxTaskVM*(): TaskAppVM =
+    ## The ViewModel the on-device demo opens with: over the task stand-in
+    ## with the three sample tasks (`InboxTasks`), so it shows a populated
+    ## inbox instead of the "(no tasks yet)" placeholder. Mirrors the
+    ## Android composition root in `task_app/main_android.nim` so the
+    ## cross-mobile comparison reads as the same demo.
     ##
-    ## On iOS we bypass the async `addTask` + `tasks.refresh()` pipeline
-    ## and write the seeded inbox straight into both the FakeDb backing
-    ## store AND the resource's `data` signal. Reason: under the
-    ## production asyncdispatch backend a 0-ms `sleepAsync` is still
-    ## enqueued through the event-loop's timer wheel, and on the first
-    ## invocation of `poll(0)` the timer hasn't yet elapsed (kqueue
-    ## resolution + `epochTime` rounding). The result was the on-device
-    ## "(no tasks yet)" placeholder rendering on the first captured
-    ## frame even though the tasks eventually landed a few hundred ms
-    ## later. Writing into `vm.tasks.data.val` directly bypasses the
-    ## async fetcher chain; the reactive subscriptions inside the
-    ## leaves' `forEachKeyed` (already mounted by the time we run) fire
-    ## immediately and the very first display-link capture sees the
-    ## populated inbox.
-    ##
-    ## We drain the asyncdispatch event loop FIRST so the
-    ## `createResource` initial load completes (it captures the
-    ## current — empty — db state). Only then do we seed: the
-    ## subsequent direct write to `data.val` is the last value to
-    ## land on the signal and the leaves render the populated inbox.
-    for _ in 0 ..< 20: drainPlatformCallbacks()
-    var seeded: seq[Task] = @[]
-    for name in ["Buy groceries", "Walk the dog", "Ship EX-M14"]:
-      let t = Task(id: vm.db.allocTaskId(), name: name, completed: false)
-      vm.db.tasks.add(t)
-      seeded.add t
-    vm.tasks.data.val = seeded
+    ## The stand-in answers with a settled future, so its answer is
+    ## delivered on the next turn of the event loop, with no timer
+    ## involved: one drain shows it, before the tree is built and the
+    ## first frame is captured.
+    result = newTaskAppVM(newTaskStandIn(taskStandInParams()))
+    drainPlatformCallbacks()
 
   # ----------------------------------------------------------------------------
   # C-ABI entry point — called from
@@ -134,16 +112,15 @@ when defined(macosx):
       # Stream app keeps re-rendering when VM signals change.
       discard repr(dispose)
       iosEngine = newLayoutEngine()
-      iosAppVm = newTaskAppVM()
-      # Seed BEFORE building the tree. The leaves' initial
+      iosAppVm = newInboxTaskVM()
+      # The inbox is shown BEFORE building the tree. The leaves' initial
       # `createRenderEffect` / `forEachKeyed` runs then see the
       # populated `vm.visibleTasks` directly and the very first
       # captured frame paints the seeded inbox instead of the empty
       # placeholder. Order matters because the leaves' placeholder
       # effect appends a "(no tasks yet)" label on its initial run
-      # when `visible.len == 0`; running the seed first dodges that
+      # when `visible.len == 0`; answering first dodges that
       # transient state.
-      seedAppVmDefaults(iosAppVm)
       let rendered = runTaskApp(iosAppVm, iosEngine)
       iosRenderedRoot = Id(rendered)
 
@@ -168,14 +145,11 @@ when defined(macosx):
       # task rows in its child list.
       iosApplyLayout()
 
-      # Reactive layout — re-run when tasks or filter change. We read
-      # `tasks.data.val` (the underlying signal the resource hangs off)
-      # rather than `tasks.val` so the effect re-runs even when the
-      # snapshot rebuild lands without a full resource state change.
+      # Reactive layout — re-run when tasks or filter change.
       let appVm = iosAppVm
       let applyLayout = iosApplyLayout
       createRenderEffect proc() =
-        discard appVm.tasks.data.val
+        discard appVm.tasks.val
         discard appVm.filter.val
         applyLayout()
 
@@ -200,8 +174,7 @@ when defined(macosx):
     # block exists so `nim c -r` on macOS exercises the leaves +
     # composition root chain without touching a live UIView.
     createRoot proc(dispose: proc()) =
-      let appVm = newTaskAppVM()
-      seedAppVmDefaults(appVm)
+      let appVm = newInboxTaskVM()
       let root = runTaskApp(appVm)
       let r = UIKitRenderer()
       echo "Task app iOS mounted; root.childCount=", r.childCount(root)

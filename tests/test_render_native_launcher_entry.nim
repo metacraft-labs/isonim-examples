@@ -105,10 +105,9 @@ suite "NH-M1: EX-M14 launcher reactive mount entry":
     # real task-app content after the reactive mount, the same as it did when
     # the launcher called `runTaskApp` imperatively.
     let h = newTerminalTestHarness(80, 24)
-    let vm = newTaskAppVM()
+    let vm = newLauncherTaskVM()
     let r = h.renderer
     resetTuiLeaves()
-    seedTaskInboxDefaults(vm)
 
     let handle = renderTui(h, staticNativeRoot(proc(): TerminalNode =
       task_tui.buildTaskApp(r, vm)))

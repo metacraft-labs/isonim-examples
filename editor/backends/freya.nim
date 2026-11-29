@@ -59,8 +59,7 @@ proc runFreyaDemo(cfg: LauncherConfig) =
       let catalog = buildDemoSettingsCatalog()
       settingsAppVm = newSettingsVM(catalog)
     else:
-      taskAppVm = newTaskAppVM()
-      seedTaskInboxDefaults(taskAppVm)
+      taskAppVm = newLauncherTaskVM()
 
     # NH-M1 reactive mount. The shim-tree / callback-registry resets stay
     # inside the accessor so a later re-run (NH-M2) repeats them exactly as

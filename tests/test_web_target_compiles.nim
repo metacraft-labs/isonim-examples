@@ -14,7 +14,7 @@ suite "EX-M17: web composition root drives the canonical async VM":
   test "test_web_target_compiles":
     let drv = newAsyncDriver()
     defer: drv.shutdown()
-    let vm = newTaskAppVM(drv.db)
+    let vm = newTaskAppVM(drv.taskServices)
     let r = MockRenderer()
     let root = buildTaskApp(r, vm)
     drv.flush()
@@ -27,7 +27,7 @@ suite "EX-M17: web composition root drives the canonical async VM":
     vm.addTask("Second"); drv.flush()
     check vm.totalCount == 2
 
-    let firstId = vm.tasks.data.val[0].id
+    let firstId = vm.tasks.val[0].id
     vm.toggleTask(firstId); drv.flush()
     check vm.completedCount == 1
 

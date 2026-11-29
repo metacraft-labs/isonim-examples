@@ -41,4 +41,6 @@ when isMainModule:
   echo "Children: ", root.children.len
   appVm.addTask("first")
   appVm.addTask("second")
+  # The stand-in answers on the next turn of the event loop.
+  drainPlatformCallbacks()
   echo "After adds, tasks: ", totalCount(appVm)

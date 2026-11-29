@@ -297,7 +297,7 @@ let freyaShimRpath =
 # The HEADLESS-runnable native corpus — every top-level ``tests/test_*.nim``
 # in the ``Justfile`` ``tests`` list MINUS the six launcher-subprocess
 # frame-streaming tests (set A) and the two Android device tests (set B),
-# per the module docstring = 29 modelled files. (``test_freya_leaves_end_to_end``,
+# per the module docstring = 31 modelled files. (``test_freya_leaves_end_to_end``,
 # formerly set C, is now RE-INCLUDED — the monitor-shim scanner defect that
 # caused its reactive-core SEGV is durably fixed.) Each compiles + runs to
 # exit 0 under the reprobuild EXECUTE edge (monitor-shim ``LD_PRELOAD``) with
@@ -309,6 +309,8 @@ const testStems: seq[string] = @[
   # ---- shared-VM / async-fake-time cores ----
   "test_vm_round_trip",
   "test_task_app_async_vm",
+  "test_task_app_vm_with_mocks",
+  "test_task_app_editor_states",
   "test_async_perf_demo",
   "test_fake_db",
   "test_repo_requirements_skeleton",
