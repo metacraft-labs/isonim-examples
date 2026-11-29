@@ -13,8 +13,9 @@
 ##
 ## Everything one launch creates is owned by one `TaskAppMount`: the
 ## ViewModel, the View's reactive root (`services/view_root`, the leaves'
-## effects), the Yoga layout engine and the main run-loop observer that
-## delivers service answers. `unmountTaskApp` removes the observer,
+## effects), the Yoga layout engine and the main run-loop pump
+## (`isonim_cocoa/run_loop_pump`) that delivers service answers.
+## `unmountTaskApp` stops the pump,
 ## disposes the View's root and the ViewModel and detaches the views, so a
 ## mount ends cleanly.
 ##
@@ -33,6 +34,7 @@ when defined(macosx):
   import isonim_cocoa/objc_runtime
   import isonim_cocoa/uikit_renderer
   import isonim_cocoa/uikit/views
+  import isonim_cocoa/run_loop_pump
   import isonim/layout/layout_engine
   import isonim/core/owner
   import nim_everywhere/async_compat
@@ -71,60 +73,9 @@ when defined(macosx):
     ## The service answers with a settled future, delivered on the next
     ## turn of the event loop, with no timer involved: one drain shows it,
     ## before the tree is built and the first frame is captured. Later
-    ## answers are delivered by the mount's run-loop observer (below).
+    ## answers are delivered by the mount's run-loop pump (below).
     result = newTaskAppVM(fixtureStore(InboxTasks))
     drainPlatformCallbacks()
-
-  # ----------------------------------------------------------------------------
-  # Main run-loop integration
-  # ----------------------------------------------------------------------------
-  #
-  # The ViewModel's services answer with futures, and on iOS no Nim event
-  # loop runs: UIKit owns the main thread's `CFRunLoop`. A run-loop
-  # observer for `kCFRunLoopBeforeWaiting` runs once per turn of that loop,
-  # after UIKit has handled the turn's events (a tap that called an action)
-  # and before the loop sleeps, which is where a foreign event loop is
-  # drained on Apple platforms. Its order (0) is below Core Animation's
-  # commit observer (2000000), so the views it changes are drawn in the
-  # same frame.
-  # https://developer.apple.com/documentation/corefoundation/cfrunloopobserver
-
-  type
-    CFRunLoopRef {.importc, header: "<CoreFoundation/CoreFoundation.h>".} = pointer
-    CFRunLoopObserverRef {.importc, header: "<CoreFoundation/CoreFoundation.h>".} = pointer
-    CFStringRef {.importc, header: "<CoreFoundation/CoreFoundation.h>".} = pointer
-    CFRunLoopObserverCallBack = proc(observer: CFRunLoopObserverRef;
-                                     activity: culong; info: pointer)
-                                    {.cdecl.}
-    CFRunLoopObserverContext {.importc, header: "<CoreFoundation/CoreFoundation.h>",
-                               bycopy.} = object
-      version: clong
-      info: pointer
-      retain: pointer
-      release: pointer
-      copyDescription: pointer
-
-  {.passL: "-framework CoreFoundation".}
-
-  const kCFRunLoopBeforeWaiting = culong(1 shl 5)
-
-  var kCFRunLoopCommonModes {.importc, header: "<CoreFoundation/CoreFoundation.h>".}: CFStringRef
-
-  proc CFRunLoopGetMain(): CFRunLoopRef
-    {.importc, header: "<CoreFoundation/CoreFoundation.h>".}
-  proc CFRunLoopObserverCreate(allocator: pointer; activities: culong;
-                               repeats: bool; order: clong;
-                               callout: CFRunLoopObserverCallBack;
-                               context: ptr CFRunLoopObserverContext):
-                              CFRunLoopObserverRef
-    {.importc, header: "<CoreFoundation/CoreFoundation.h>".}
-  proc CFRunLoopAddObserver(rl: CFRunLoopRef; observer: CFRunLoopObserverRef;
-                            mode: CFStringRef)
-    {.importc, header: "<CoreFoundation/CoreFoundation.h>".}
-  proc CFRunLoopObserverInvalidate(observer: CFRunLoopObserverRef)
-    {.importc, header: "<CoreFoundation/CoreFoundation.h>".}
-  proc CFRelease(cf: pointer)
-    {.importc, header: "<CoreFoundation/CoreFoundation.h>".}
 
   # ----------------------------------------------------------------------------
   # The mount
@@ -143,7 +94,9 @@ when defined(macosx):
       view: ViewRoot
         ## The View's reactive root. The ViewModel is built outside it, as
         ## `services/view_root` prescribes; `unmountTaskApp` disposes both.
-      observer: CFRunLoopObserverRef
+      pump: RunLoopPump
+        ## Delivers service answers from the main run loop
+        ## (`isonim_cocoa/run_loop_pump`); nil without `pumpOnMainRunLoop`.
       width, height, safeTop, safeBottom: float
 
   proc isMounted*(m: TaskAppMount): bool =
@@ -173,47 +126,40 @@ when defined(macosx):
 
   proc pumpTaskApp*(m: TaskAppMount) =
     ## One turn of the app's event loop: deliver the service answers that
-    ## have arrived (their effects update the views), then lay out. The
-    ## main run-loop observer calls this; a test calls it directly.
+    ## have arrived (their effects update the views), then lay out: what
+    ## the mount's run-loop pump does on each turn, for a caller without
+    ## a running main loop.
     if not m.isMounted: return
     drainPlatformCallbacks()
     layoutTaskApp(m)
 
-  proc onBeforeWaiting(observer: CFRunLoopObserverRef; activity: culong;
-                       info: pointer) {.cdecl.} =
-    # `info` is the mount, kept alive by the mount's owner (the C-ABI
-    # handle below, or a test) for as long as the observer is installed.
-    # A cursor: the observer holds no reference count of its own, so the
-    # cast must not add one or drop one when it goes out of scope.
-    let m {.cursor.} = cast[TaskAppMount](info)
-    pumpTaskApp(m)
-
   proc mountTaskApp*(host: Id; width, height, safeTop, safeBottom: float;
-                     pumpOnMainRunLoop = true): TaskAppMount =
+                     pumpOnMainRunLoop = true;
+                     vm: TaskAppVM = nil): TaskAppMount =
     ## Mount the task app into `host`, a `UIView` of `width` x `height`
     ## points whose safe area leaves `safeTop` and `safeBottom` points.
     ##
-    ## The ViewModel (`newInboxTaskVM`) has its first answer before the
-    ## tree is built, so the first frame already shows the list. The View
-    ## is built in a reactive root the mount owns. With `pumpOnMainRunLoop`
-    ## the mount installs the main run-loop observer that keeps delivering
-    ## answers; a caller without a running main loop passes false and calls
+    ## The ViewModel is `vm`, or by default `newInboxTaskVM()`, which has
+    ## its first answer before the tree is built, so the first frame
+    ## already shows the list. The mount owns the ViewModel either way and
+    ## disposes it with the mount. The View is built in a reactive root the
+    ## mount owns. With `pumpOnMainRunLoop` the mount starts a
+    ## `RunLoopPump` that keeps delivering answers from the main run loop;
+    ## a caller without a running main loop passes false and calls
     ## `pumpTaskApp` itself.
     let m = TaskAppMount(width: width, height: height,
                          safeTop: safeTop, safeBottom: safeBottom,
                          engine: newLayoutEngine(), view: newViewRoot(),
-                         vm: newInboxTaskVM())
+                         vm: (if vm != nil: vm else: newInboxTaskVM()))
     m.view.mount proc() =
       m.root = runTaskApp(m.vm, m.engine)
     uiAddSubview(host, Id(m.root))
     layoutTaskApp(m)
     if pumpOnMainRunLoop:
-      var ctx = CFRunLoopObserverContext(info: cast[pointer](m))
-      m.observer = CFRunLoopObserverCreate(nil, kCFRunLoopBeforeWaiting,
-                                           true, 0, onBeforeWaiting,
-                                           addr ctx)
-      CFRunLoopAddObserver(CFRunLoopGetMain(), m.observer,
-                           kCFRunLoopCommonModes)
+      # The pump drains the event loop itself; after each drain the views
+      # the answers changed are laid out again.
+      m.pump = newRunLoopPump(proc() = layoutTaskApp(m))
+      m.pump.start()
     # UIKit's `drawHierarchy(in:afterScreenUpdates:false)` in the Stream
     # app's capture skips the implicit layout pass that would otherwise
     # materialise the just-attached subtree; force it now so the first
@@ -223,15 +169,14 @@ when defined(macosx):
     m
 
   proc unmountTaskApp*(m: TaskAppMount) =
-    ## End the mount: remove the run-loop observer, dispose the View's
-    ## root (every leaf effect ends) and the ViewModel (its async values
-    ## end, so no later answer writes to it) and detach the views from the
-    ## host. Calling it again does nothing.
+    ## End the mount: stop the run-loop pump, dispose the View's root
+    ## (every leaf effect ends) and the ViewModel (its async values end, so
+    ## no later answer writes to it) and detach the views from the host.
+    ## Calling it again does nothing.
     if not m.isMounted: return
-    if m.observer != nil:
-      CFRunLoopObserverInvalidate(m.observer)
-      CFRelease(m.observer)
-      m.observer = nil
+    if m.pump != nil:
+      m.pump.stop()
+      m.pump = nil   # drops the pump's closure, which holds the mount
     m.view.dispose()
     m.vm.dispose()
     uiRemoveFromSuperview(Id(m.root))
