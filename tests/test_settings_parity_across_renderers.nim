@@ -1142,7 +1142,7 @@ proc assertParity(s: Scenario; snaps: seq[SettingsVMSnapshot]) =
         drivers[i].name & ":\n" & jsonB.pretty)
       fail()
 
-suite "EX-M13: cross-renderer SettingsVM-parity across all available renderers":
+suite "cross-renderer SettingsVM-parity across all available renderers":
 
   test "driver matrix is non-empty and includes the four Linux renderers":
     check drivers.len >= 4
@@ -1155,7 +1155,7 @@ suite "EX-M13: cross-renderer SettingsVM-parity across all available renderers":
     when defined(android):
       check "android" in drivers.mapIt(it.name)
 
-  test "scenario catalogue lists exactly the 5 EX-M13 scenarios":
+  test "scenario catalogue lists exactly the 5 settings scenarios":
     check allScenarios.len == 5
     check allScenarios[0].name.startsWith("A:")
     check allScenarios[1].name.startsWith("B:")

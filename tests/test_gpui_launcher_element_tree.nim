@@ -154,7 +154,7 @@ proc stop(l: Launcher) =
 # Suite
 # ---------------------------------------------------------------------------
 
-suite "EX-M23b / RS-M11b: GPUI launcher element-tree":
+suite "GPUI launcher element-tree":
 
   setup:
     randomize()

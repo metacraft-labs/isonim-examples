@@ -10,7 +10,7 @@ import isonim/core/signals
 import task_app/main_web
 import ./helpers/async_drive
 
-suite "EX-M17: web composition root drives the canonical async VM":
+suite "web composition root drives the canonical async VM":
   test "test_web_target_compiles":
     let drv = newAsyncDriver()
     defer: drv.shutdown()

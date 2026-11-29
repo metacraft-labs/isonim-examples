@@ -124,7 +124,7 @@ proc stop(l: Launcher) =
 # Suite
 # ---------------------------------------------------------------------------
 
-suite "EX-M23b / RS-M11b: Freya launcher element-tree":
+suite "Freya launcher element-tree":
 
   setup:
     randomize()

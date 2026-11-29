@@ -185,7 +185,7 @@ suite "TaskAppVM async round-trip over the task services":
     check snap.tasks.len == 2
     check vm.totalCount == 3
 
-  test "full M22 scenario — the same script the pilot test runs":
+  test "full scenario — the same script the pilot test runs":
     let drv = newAsyncDriver()
     defer: drv.shutdown()
     let vm = newTaskAppVM(drv.taskServices)

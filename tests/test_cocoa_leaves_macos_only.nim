@@ -47,7 +47,7 @@ when defined(macosx):
   import task_app/main_cocoa as cocoa_app
   import ./helpers/async_drive
 
-  suite "EX-M5: Cocoa leaves drive the canonical core through real AppKit":
+  suite "Cocoa leaves drive the canonical core through real AppKit":
 
     test "scripted scenario: add 3, toggle 1, filter switches stay consistent":
       ## EX-M23c follow-up: this test was failing under the old
@@ -158,7 +158,7 @@ when defined(macosx):
       check "(no tasks yet)" in r.treeTextContent(placeholder)
 
 else:
-  suite "EX-M5: Cocoa leaves macOS-only test (skipped on Linux)":
+  suite "Cocoa leaves macOS-only test (skipped on Linux)":
     test "Linux skip stub — see test_cocoa_leaves_compile.nim for the gate":
       ## On Linux the Cocoa composition root collapses to an empty
       ## `when defined(macosx)` block (`task_app/main_cocoa.nim`), so

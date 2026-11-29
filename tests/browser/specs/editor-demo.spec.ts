@@ -145,7 +145,7 @@ async function probeBridge(page: Page, port: number): Promise<{
 // 1. Editor structural assertions (sidebar, edge strips)
 // --------------------------------------------------------------------------
 
-test.describe("EX-M14: editor shell", () => {
+test.describe("editor shell", () => {
   test("loads with both demo apps in the sidebar", async ({ page }) => {
     await gotoEditor(page);
     await expect(
@@ -177,7 +177,7 @@ test.describe("EX-M14: editor shell", () => {
 // 2. Edge-strip reactivity (validates Gap 3 fix)
 // --------------------------------------------------------------------------
 
-test.describe("EX-M14: M57 edge-strip reactivity", () => {
+test.describe("edge-strip reactivity", () => {
   test("backend strip flips aria-pressed when the user picks a different backend", async ({
     page,
   }) => {
@@ -277,7 +277,7 @@ test.describe("EX-M14: M57 edge-strip reactivity", () => {
     }
   });
 
-  test("M58: viewport strip rebuilds chip set when backend changes", async ({
+  test("viewport strip rebuilds chip set when backend changes", async ({
     page,
   }) => {
     // M58 spec § Verification: clicking the TUI backend chip MUST
@@ -332,7 +332,7 @@ test.describe("EX-M14: M57 edge-strip reactivity", () => {
 // 3. Web backend in-editor visual proof
 // --------------------------------------------------------------------------
 
-test.describe("EX-M14: Web backend in-editor preview", () => {
+test.describe("Web backend in-editor preview", () => {
   test("Settings/Group/Appearance: iframe srcdoc contains the demo group title", async ({
     page,
   }) => {
@@ -356,7 +356,7 @@ test.describe("EX-M14: Web backend in-editor preview", () => {
 // 4. Per-bridge visual proof for TUI / GPUI / Freya / Web
 // --------------------------------------------------------------------------
 
-test.describe("EX-M14: per-backend bridge visual proof", () => {
+test.describe("per-backend bridge visual proof", () => {
   test("every Linux backend's bridge paints a non-empty canvas of real demo content", async ({
     page,
   }) => {
@@ -408,7 +408,7 @@ test.describe("bridge launchers exercise the services' async path", () => {
 // 4b. EX-M15: Freya --demo=settings dispatches to the settings composition
 // --------------------------------------------------------------------------
 
-test.describe("EX-M15: Freya backend dispatches --demo=settings", () => {
+test.describe("Freya backend dispatches --demo=settings", () => {
   test("freya tasks vs freya settings produce distinct canvas hashes", async ({
     page,
   }) => {
@@ -478,7 +478,7 @@ test.describe("EX-M15: Freya backend dispatches --demo=settings", () => {
 //     RS-M11 follow-up brief sanctions.
 // --------------------------------------------------------------------------
 
-test.describe("RS-M11: canvas hit-test via element-tree manifest (real browser)", () => {
+test.describe("canvas hit-test via element-tree manifest (real browser)", () => {
   test("TUI bridge: clicking the centre of a TaskRow element resolves to its bounds", async ({
     page,
   }) => {
@@ -760,7 +760,7 @@ test.describe("RS-M11: canvas hit-test via element-tree manifest (real browser)"
 //     surface, no overlap with Pattern A's assertions).
 // --------------------------------------------------------------------------
 
-test.describe("RS-M11 Pattern A: editor bundle renders real TUI pixels", () => {
+test.describe("editor bundle renders real TUI pixels", () => {
   test("editor xterm.js surface paints real pixels and click resolves to a TaskRow", async ({
     page,
   }) => {
@@ -971,7 +971,7 @@ test.describe("RS-M11 Pattern A: editor bundle renders real TUI pixels", () => {
 //     interaction, and asserts the overlay DOM marker.
 // --------------------------------------------------------------------------
 
-test.describe("M-EVP-10 canvas affordances", () => {
+test.describe("canvas affordances", () => {
   async function bootEditorWithTuiCanvas(page: Page): Promise<{
     surfaceCols: number;
     surfaceRows: number;
@@ -1043,7 +1043,7 @@ test.describe("M-EVP-10 canvas affordances", () => {
     // Wait for the cell-coord element-tree manifest to land AND
     // stabilise. The launcher emits a transient Inbox-defaults
     // manifest at the moment the WS attaches (its startup-seeded
-    // tasks "Buy groceries" / "Walk the dog" / "Ship EX-M14"), and
+    // tasks "Buy groceries" / "Walk the dog" / "Ship the release"), and
     // only after the editor's ``select-story`` packet propagates does
     // the Two Active manifest land with the seeded
     // "Pick up groceries" / "Reply to design feedback" rows. The
@@ -1434,7 +1434,7 @@ test.describe("M-EVP-10 canvas affordances", () => {
 //     ``__isonimTestMode === true``.
 // --------------------------------------------------------------------------
 
-test.describe("M-EVP-11 vector-symbol canvas dblclick", () => {
+test.describe("vector-symbol canvas dblclick", () => {
   test("vector symbol dblclick on canvas opens the vector editor", async ({
     page,
   }) => {
@@ -1755,7 +1755,7 @@ test.describe("M-EVP-11 vector-symbol canvas dblclick", () => {
 // 5. Viewport-strip width changes the preview region
 // --------------------------------------------------------------------------
 
-test.describe("EX-M14: viewport-strip drives the preview region width", () => {
+test.describe("viewport-strip drives the preview region width", () => {
   test("switching viewport between desktop and phone resizes the preview frame", async ({
     page,
   }) => {
@@ -1803,7 +1803,7 @@ test.describe("EX-M14: viewport-strip drives the preview region width", () => {
 //     bug from the previous `width: 100%; min-height: 1px` rule).
 // --------------------------------------------------------------------------
 
-test.describe("M-EVP-13 page preview canvas", () => {
+test.describe("page preview canvas", () => {
   async function openInboxPage(page: Page) {
     const pagesGroup = page
       .locator('[aria-label="Toggle Task App / Pages stories"]')
@@ -2070,7 +2070,7 @@ test.describe("M-EVP-13 page preview canvas", () => {
 //     componentPaths. Web iframe srcdoc path is unaffected.
 // --------------------------------------------------------------------------
 
-test.describe("RS-M12 story-driven launcher parity", () => {
+test.describe("story-driven launcher parity", () => {
   test("selecting a Page story drives the TUI launcher manifest to refresh", async ({
     page,
   }) => {
@@ -2171,7 +2171,7 @@ test.describe("RS-M12 story-driven launcher parity", () => {
   });
 });
 
-test.describe("RS-M13 xterm.js terminal mount", () => {
+test.describe("xterm.js terminal mount", () => {
   test("TUI chip mounts an xterm.js Terminal showing seeded task labels", async ({
     page,
   }) => {

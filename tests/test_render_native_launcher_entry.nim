@@ -44,7 +44,7 @@ import task_app/main_tui as task_tui
 # the EX-M14 TUI launcher does rather than an approximation of it.
 import ../editor/backends/story_dispatch_demo
 
-suite "NH-M1: EX-M14 launcher reactive mount entry":
+suite "launcher reactive mount entry":
 
   test "test_launcher_entry_untracked_accessor_builds_the_root_once":
     # The shape the TUI launcher ships: `renderTui` + `staticNativeRoot`.

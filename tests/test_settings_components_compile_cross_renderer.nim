@@ -149,7 +149,7 @@ proc demoGroupValue(vm: SettingsVM): SettingsGroup =
 # TUI checks (TerminalRenderer)
 # ---------------------------------------------------------------------------
 
-suite "EX-M9: settings components compile-cross — TUI (TerminalRenderer)":
+suite "settings components compile-cross — TUI (TerminalRenderer)":
   test "renderToggleItem produces label + toggle row, wires VM action":
     let vm = newSettingsVM(buildDemoSettingsCatalog())
     let item = vm.demoToggleItem
@@ -211,7 +211,7 @@ suite "EX-M9: settings components compile-cross — TUI (TerminalRenderer)":
 # Web checks (MockRenderer)
 # ---------------------------------------------------------------------------
 
-suite "EX-M9: settings components compile-cross — web (MockRenderer)":
+suite "settings components compile-cross — web (MockRenderer)":
   test "renderToggleItem produces label + toggle row":
     let vm = newSettingsVM(buildDemoSettingsCatalog())
     let item = vm.demoToggleItem
@@ -255,7 +255,7 @@ suite "EX-M9: settings components compile-cross — web (MockRenderer)":
 # GPUI checks (GpuiRenderer — real Rust shim)
 # ---------------------------------------------------------------------------
 
-suite "EX-M9: settings components compile-cross — GPUI (real Rust shim)":
+suite "settings components compile-cross — GPUI (real Rust shim)":
   test "renderToggleItem produces a row containing the toggle leaf":
     let vm = newSettingsVM(buildDemoSettingsCatalog())
     let item = vm.demoToggleItem
@@ -292,7 +292,7 @@ suite "EX-M9: settings components compile-cross — GPUI (real Rust shim)":
 # Freya checks (FreyaRenderer — real Rust shim)
 # ---------------------------------------------------------------------------
 
-suite "EX-M9: settings components compile-cross — Freya (real Rust shim)":
+suite "settings components compile-cross — Freya (real Rust shim)":
   test "renderToggleItem produces a row containing the toggle leaf":
     let vm = newSettingsVM(buildDemoSettingsCatalog())
     let item = vm.demoToggleItem
@@ -328,7 +328,7 @@ suite "EX-M9: settings components compile-cross — Freya (real Rust shim)":
 # silently dropping the parameter on the floor).
 # ---------------------------------------------------------------------------
 
-suite "EX-M17: components thread vmRef + itemId through to the real SettingsVM":
+suite "components thread vmRef + itemId through to the real SettingsVM":
   test "toggle row binds vmRef + itemId to the leaf":
     webCompile.clearCapturedHandlers()
     let vm = newSettingsVM(buildDemoSettingsCatalog())
@@ -376,7 +376,7 @@ suite "EX-M17: components thread vmRef + itemId through to the real SettingsVM":
 # would diverge.
 # ---------------------------------------------------------------------------
 
-suite "EX-M9: cross-renderer topology fingerprint":
+suite "settings components: cross-renderer topology fingerprint":
   test "settings-group child count matches across all four renderers":
     let cat = buildDemoSettingsCatalog()
     let tuiVM = newSettingsVM(cat)

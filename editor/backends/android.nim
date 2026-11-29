@@ -89,7 +89,7 @@ when defined(macosx) or defined(linux):
     let (raw, code) = runAdb(args, stdoutBin = true)
     if code != 0 or raw.len < 12:
       raise newException(IOError,
-        "EX-M21: `adb exec-out screencap` failed (exit=" & $code &
+        "screencap failed: `adb exec-out screencap` (exit=" & $code &
         "; payload=" & $raw.len & " bytes). Ensure a device is " &
         "attached and the nimexamples Activity is foregrounded.")
     let w0 = int(parseLEUInt32(raw, 0))
@@ -99,12 +99,12 @@ when defined(macosx) or defined(linux):
     let headerLen = if withColorspace: 16 else: 12
     if raw.len != headerLen + w0 * h0 * 4:
       raise newException(IOError,
-        "EX-M21: screencap payload length mismatch (got " &
+        "screencap failed: payload length mismatch (got " &
         $raw.len & " bytes; expected " & $(headerLen + w0 * h0 * 4) &
         " for " & $w0 & "x" & $h0 & " header).")
     if format != 1:
       raise newException(IOError,
-        "EX-M21: unexpected pixel format " & $format & " from screencap " &
+        "screencap failed: unexpected pixel format " & $format & " from screencap " &
         "(expected 1 = RGBA_8888). The device may not be returning RGBA " &
         "frames; check `adb shell getprop ro.build.version.sdk` and the " &
         "device's display config.")

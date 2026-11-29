@@ -65,7 +65,7 @@ const
   cocoaMainPath = repoRoot / "task_app" / "main_cocoa.nim"
   cocoaFixturePath = repoRoot / "tests" / "helpers" / "views_compile_cocoa.nim"
 
-suite "EX-M5: Cocoa leaves cross-compile gate (Linux-side)":
+suite "Cocoa leaves cross-compile gate (Linux-side)":
 
   test "cross-compile: nim check --os:macosx accepts the Cocoa fixture":
     ## Drive `nim check --os:macosx` over `helpers/views_compile_cocoa.nim`.

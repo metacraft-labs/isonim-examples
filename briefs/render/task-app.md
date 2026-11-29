@@ -100,7 +100,7 @@ first finding.**
 1. **Three seeded sample tasks**, in this order:
    - "Buy groceries"
    - "Walk the dog"
-   - "Ship EX-M14"
+   - "Ship the release"
 2. **A toggle / completion control** beside each task (a checkbox, an
    ASCII `[ ]` marker, an iOS-style switch, an Android Material
    checkbox — whichever idiom the backend uses).
@@ -283,7 +283,7 @@ failure here caps the score even if Content + Idiom are flawless.
 - **The seeded task names must be byte-identical** across all
   backends (they come from the same VM via the same seed function).
 - **The order must match**: "Buy groceries" → "Walk the dog" → "Ship
-  EX-M14" (the VM is sorted by insertion order).
+  the release" (the VM is sorted by insertion order).
 
 ## Scoring Rubric (Absolute 1-10, two scores per cell)
 

@@ -974,7 +974,7 @@ export const views = {
 
   "spec-pane-edit": {
     description:
-      "Spec pane in Edit mode with the CHRM-M4 formatting toolbar visible",
+      "Spec pane in Edit mode with the formatting toolbar visible",
     setup: async (page) => {
       await ensureSectionExpanded(page, "Pages");
       await ensureGroupExpanded(page, "Task App / Pages");
@@ -1011,7 +1011,7 @@ export const views = {
 
   "sidebar-quick-nav": {
     description:
-      "Sidebar after a search-typed-and-cleared probe and a Components quick-nav click (M-EVP-9 strip + filter + empty-category)",
+      "Sidebar after a search-typed-and-cleared probe and a Components quick-nav click (strip + filter + empty-category)",
     setup: async (page) => {
       // Type a filter, wait for the tree to narrow, then clear it.
       // This exercises the M-EVP-9 real-time filter; the cleared
@@ -1130,7 +1130,7 @@ export const views = {
 
   "canvas-preview-tui": {
     description:
-      "TUI canvas with M-EVP-10 hover label + selection outline + breadcrumb (View mode, no handles)",
+      "TUI canvas with the hover label + selection outline + breadcrumb (View mode, no handles)",
     usesTui: true,
     requiresTestMode: true,
     setup: async (page) => {
@@ -1259,7 +1259,7 @@ export const views = {
 
   "canvas-preview-vector-dblclick-open": {
     description:
-      "Editor state right after a vector-symbol canvas dblclick opens the vector editor (M-EVP-11)",
+      "Editor state right after a vector-symbol canvas dblclick opens the vector editor",
     usesTui: true,
     requiresTestMode: true,
     setup: async (page) => {
@@ -2304,7 +2304,7 @@ async function startTuiLauncher(projectRoot) {
 //
 //   - Task App → "Task App / Pages / Inbox" pairs with
 //     `seedTaskInboxDefaults` ("Buy groceries", "Walk the dog",
-//     "Ship EX-M14"). The brief in briefs/render/task-app.md (REV-M1
+//     "Ship the release"). The brief in briefs/render/task-app.md (REV-M1
 //     YAML-frontmatter format, migrated from the legacy freeform tree
 //     by REV-M10) references exactly these three tasks.
 //   - Settings App → "Settings App / Pages / Preferences" pairs with
@@ -2323,7 +2323,7 @@ async function startTuiLauncher(projectRoot) {
 export const renderComponents = {
   "task-app": {
     description:
-      "Task App — full-app Pages/Inbox (3 seeded tasks: Buy groceries / Walk the dog / Ship EX-M14)",
+      "Task App — full-app Pages/Inbox (3 seeded tasks: Buy groceries / Walk the dog / Ship the release)",
     demoSlug: "task",
     setup: async (page) => {
       await ensureSectionExpanded(page, "Pages");
@@ -2776,7 +2776,7 @@ async function main() {
         )
     : selectedViews.some((v) => views[v].usesDesignReviewDaemon === true);
   if (needsDaemon) {
-    console.log("==> Booting design-review daemon + PG (CHRM-M6 gallery views)...");
+    console.log("==> Booting design-review daemon + PG (gallery views)...");
     daemonState = await ensureDesignReviewDaemon();
     console.log(
       `    daemon URL: ${daemonState.apiBaseUrl}, PG port: ${daemonState.pgPort}`,

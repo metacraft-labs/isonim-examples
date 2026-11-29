@@ -517,10 +517,8 @@ body {
   margin: 0 auto;
   display: flex;
   flex-direction: column;
-  /* M-EVP-14 Wave AA (AA-10 web-task fix): tighten the inter-section
-     rhythm to the 8-px scale. Round-19 reviewer flagged the filter
-     bar → cards rhythm as inconsistent with the 8-px design grid;
-     swap 24px → 16px so the spacing rounds to the 8-px tick. */
+  /* The inter-section rhythm follows the 8-px design grid: 16px
+     between the filter bar and the cards. */
   gap: 16px;
 }
 .app-header { display: flex; flex-direction: column; gap: 6px; }
@@ -723,10 +721,8 @@ body {
   font-size: 18px;
   line-height: 1;
   font-weight: 500;
-  /* M-EVP-14 Wave-S polish: bump glyph contrast — reviewer flagged
-     the previous #A0A2B0 muted color as "barely visible / reads as
-     decorative". Brighter #C8CAD6 keeps the tertiary affordance role
-     while making the × legible at preview-pane scale. */
+  /* #C8CAD6 keeps the × a tertiary affordance while staying legible
+     at preview-pane scale (a dimmer muted colour reads as decoration). */
   color: #C8CAD6;
   background-color: rgba(255, 255, 255, 0.04);
   user-select: none;

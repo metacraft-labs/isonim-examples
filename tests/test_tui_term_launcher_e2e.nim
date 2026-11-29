@@ -168,7 +168,7 @@ proc buildSelectStoryBody(storyId: string; kind = "skPage"): string =
 # Suite
 # ---------------------------------------------------------------------------
 
-suite "RS-M13: tui-term launcher end-to-end":
+suite "tui-term launcher end-to-end":
 
   setup:
     randomize()

@@ -177,7 +177,7 @@ when defined(macosx):
   # Test suite.
   # ----------------------------------------------------------------------------
 
-  suite "EX-M20: Cocoa settings shell drives the canonical SettingsVM through real AppKit":
+  suite "Cocoa settings shell drives the canonical SettingsVM through real AppKit":
 
     test "A: basic — appearance.dark_mode=true, font_size=18, theme=Solarized":
       let (vm, drv) = seedVm()
@@ -227,6 +227,6 @@ when defined(macosx):
 
 else:
   ## Linux / non-macOS host. Skips so `just test` keeps passing.
-  suite "EX-M20: Cocoa settings shell (macOS host)":
+  suite "Cocoa settings shell (macOS host)":
     test "skipped on Linux — see test_cocoa_leaves_compile.nim for the gate":
       check true

@@ -299,7 +299,7 @@ proc assertParity(s: Scenario; snaps: seq[VMSnapshot]) =
         drivers[i].name & ":\n" & jsonB.pretty)
       fail()
 
-suite "EX-M7: cross-renderer VM-parity across all available renderers":
+suite "cross-renderer VM-parity across all available renderers":
 
   test "driver matrix is non-empty and includes the four Linux renderers":
     ## Sanity: on Linux the matrix is exactly TUI / web / GPUI / Freya.
@@ -314,7 +314,7 @@ suite "EX-M7: cross-renderer VM-parity across all available renderers":
     when defined(android):
       check "android" in drivers.mapIt(it.name)
 
-  test "scenario catalogue lists exactly the 5 EX-M7 scenarios":
+  test "scenario catalogue lists exactly the 5 task-app scenarios":
     ## Sanity: the meta-table that future coverage reports iterate is
     ## the same set the per-scenario tests below exercise.
     check allScenarios.len == 5

@@ -49,7 +49,7 @@ import task_app/main_web as web_app
 import isonim_tui  # newTerminalTestHarness
 import ./helpers/async_drive
 
-suite "EX-M3: GPUI leaves drive the canonical core through the real shim":
+suite "GPUI leaves drive the canonical core through the real shim":
 
   test "scripted scenario: add 3, toggle 1, filter switches stay consistent":
     let drv = newAsyncDriver()
@@ -178,7 +178,7 @@ suite "EX-M3: GPUI leaves drive the canonical core through the real shim":
     check r.verifyRenderPlan(root)
     check r.renderPlanElementCount(root) > 0
 
-suite "EX-M3: cross-renderer VM-state parity (TUI, web, GPUI)":
+suite "cross-renderer VM-state parity (TUI, web, GPUI)":
 
   test "same scripted scenario yields byte-identical VM snapshots":
     ## Drive the same script through every renderer and verify that the

@@ -82,7 +82,8 @@ when isMainModule:
       var win = createWindow("Settings - IsoNim GPUI", 800.0, 600.0)
       discard win.show()
       echo "Window mode placeholder (event loop not yet wired; ",
-           "see RS-M2 for the streaming bridge)."
+           "the editor's GPUI launcher, built by `just build-backends`, ",
+           "streams this demo's frames)."
       dispose()
   else:
     createRoot proc(dispose: proc()) =

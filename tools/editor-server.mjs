@@ -261,7 +261,7 @@ server.listen(PORT, '0.0.0.0', () => {
   console.log(`[editor-server] bridge routes:`);
   for (const [k, v] of Object.entries(BRIDGE_PORTS)) {
     if (k === 'tui-term') {
-      console.log(`  /tui-bridge -> 127.0.0.1:${v}  (RS-M13 D/M/P xterm.js)`);
+      console.log(`  /tui-bridge -> 127.0.0.1:${v}  (xterm.js terminal)`);
     } else {
       console.log(`  /bridge/${k} -> 127.0.0.1:${v}`);
     }

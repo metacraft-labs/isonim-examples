@@ -32,7 +32,7 @@ const
   InboxTasks*: seq[TaskFixture] = @[
     (name: "Buy groceries", completed: false),
     (name: "Walk the dog", completed: false),
-    (name: "Ship EX-M14", completed: false)]
+    (name: "Ship the release", completed: false)]
     ## The sample inbox every demo launcher opens with.
   DefaultFailure* = "The task service is unavailable"
 

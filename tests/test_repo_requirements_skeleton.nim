@@ -13,7 +13,7 @@ const repoRoot = currentSourcePath().parentDir().parentDir()
 proc repoPath(rel: string): string =
   repoRoot / rel
 
-suite "EX-M0 repo-requirements skeleton":
+suite "repo-requirements skeleton":
   test "flake.nix exists at repo root":
     check fileExists(repoPath("flake.nix"))
 

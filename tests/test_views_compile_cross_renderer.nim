@@ -35,7 +35,7 @@ import task_app/core/vm
 import ./helpers/views_compile_tui as tuiCompile
 import ./helpers/views_compile_web as webCompile
 
-suite "EX-M1: views.nim compiles unchanged against both renderers":
+suite "views.nim compiles unchanged against both renderers":
   test "TerminalRenderer composition produces the documented topology":
     let vm = newTaskAppVM()
     let root = tuiCompile.buildApp(vm)

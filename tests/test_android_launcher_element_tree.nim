@@ -194,7 +194,7 @@ when defined(macosx) or defined(linux):
   # Suite
   # -------------------------------------------------------------------------
 
-  suite "EX-M23c / RS-M11c: Android launcher element-tree":
+  suite "Android launcher element-tree":
 
     setup:
       randomize()
@@ -204,12 +204,11 @@ when defined(macosx) or defined(linux):
       # Spec-mandated diagnostic message.
       let n = adbDeviceCount()
       if n == 0:
-        echo "EX-M23c: no Android device reachable via adb. The " &
+        echo "No Android device reachable via adb. The " &
           "Android launcher subprocess test requires at least one " &
           "device or emulator in `adb devices` reporting the " &
-          "`device` state. Per the user's standing instruction " &
-          "(real-environment tests only; obstacles must be removed, " &
-          "not worked around), this is a hard failure, not a skip. " &
+          "`device` state. It runs against a real device only, " &
+          "so this is a hard failure, not a skip. " &
           "Attach an emulator / device and re-run."
       check n >= 1
 
@@ -353,6 +352,6 @@ when defined(macosx) or defined(linux):
       check r.seenAfter >= 1
 
 else:
-  suite "EX-M23c: Android launcher element-tree (POSIX gate)":
+  suite "Android launcher element-tree (POSIX gate)":
     test "compile-time gated; see test_android_launcher_element_tree.nim header":
       check true

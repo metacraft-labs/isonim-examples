@@ -26,7 +26,7 @@ import isonim/editor/streaming_preview
 
 import editor/workspace as demo_workspace
 
-suite "EX-M14: streaming-preview registry":
+suite "streaming-preview registry":
   test "registry's registered backend paths resolve":
     let buildDir = getTempDir() / "isonim-examples-test-build"
     createDir(buildDir)

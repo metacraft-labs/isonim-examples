@@ -28,7 +28,7 @@ build:
     #!/usr/bin/env bash
     set -euo pipefail
     mkdir -p test-logs
-    echo "isonim-examples has no demo binaries yet - EX-M1+ will add them."
+    echo "Building every test binary (the demo launchers are built by just build-backends)."
     failed=()
     for t in {{tests}}; do
       echo "Building $t"
@@ -238,7 +238,7 @@ bump-version version:
     sed -i 's/^version[[:space:]]*=.*/version       = "{{version}}"/' isonim_examples.nimble
 
 bench *FLAGS:
-    @echo "isonim-examples has no benchmark suite yet - cross-renderer parity benches will land in a follow-up milestone."
+    @echo "isonim-examples has no benchmark suite yet."
 
 bench-quick:
     just bench --quick

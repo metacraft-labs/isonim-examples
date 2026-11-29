@@ -427,7 +427,7 @@ proc adbDeviceCount(): int =
   except CatchableError:
     0
 
-suite "EX-M23b / RS-M11b + EX-M23c / RS-M11c: cross-renderer parity":
+suite "launcher element-tree cross-renderer parity":
 
   test "TUI / GPUI / Freya (+ Cocoa on macOS, + Android with device) manifests are set-identical":
     when defined(windows):
@@ -463,12 +463,11 @@ suite "EX-M23b / RS-M11b + EX-M23c / RS-M11c: cross-renderer parity":
         let skipAndroid = getEnv("ISONIM_SKIP_ANDROID_LAUNCHER") != ""
         if not skipAndroid:
           if adbDeviceCount() == 0:
-            echo "EX-M23c: no Android device reachable via adb. The " &
+            echo "No Android device reachable via adb. The " &
               "cross-renderer parity test requires at least one " &
               "device or emulator in `adb devices` reporting `device` " &
-              "state to validate Android parity. Per the user's " &
-              "standing instruction (real-environment tests only), " &
-              "this is a hard failure. Attach an emulator / device " &
+              "state to validate Android parity. It runs against a " &
+              "real device only, so this is a hard failure. Attach an emulator / device " &
               "and re-run, or set $ISONIM_SKIP_ANDROID_LAUNCHER=1 to " &
               "narrow the matrix (still flagged as failure)."
             check adbDeviceCount() >= 1
@@ -554,7 +553,7 @@ suite "EX-M23b / RS-M11b + EX-M23c / RS-M11c: cross-renderer parity":
   # logical surface, with the SAME componentPath taxonomy.
   # ---------------------------------------------------------------------
 
-  test "RS-M12 select-story parity: same storyId → same componentPath set across renderers":
+  test "select-story parity: same storyId → same componentPath set across renderers":
     when defined(windows):
       skip()
     else:
@@ -588,7 +587,7 @@ suite "EX-M23b / RS-M11b + EX-M23c / RS-M11c: cross-renderer parity":
           let reference = pathSetsForStory[0]
           for i in 1 ..< pathSetsForStory.len:
             if pathSetsForStory[i] != reference:
-              echo "RS-M12 parity diff for storyId \"", storyId, "\" (",
+              echo "Select-story parity diff for storyId \"", storyId, "\" (",
                    launchers[0].name, " vs ", launchers[i].name, "):"
               echo "  ", launchers[0].name, " only: ",
                    reference - pathSetsForStory[i]

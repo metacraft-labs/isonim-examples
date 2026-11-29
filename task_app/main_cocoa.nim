@@ -67,8 +67,8 @@ when defined(macosx):
         cocoa_window.setContentView(win, root)
         cocoa_window.makeKeyAndOrderFront(win)
         echo "Cocoa window mounted; entering NSApplication run loop."
-        echo "(Close the window to terminate. RS-M5 supplies the ",
-             "streaming/headless capture path.)"
+        echo "(Close the window to terminate. For headless capture, run ",
+             "the editor's Cocoa launcher, built by `just build-backends-macos`.)"
         cocoa_window.nsAppRun()
         dispose()
     else:

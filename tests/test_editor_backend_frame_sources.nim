@@ -88,7 +88,7 @@ proc countNonBackgroundPixels(f: packet.Frame; bgR, bgG, bgB: uint8): int =
 # TUI: the rasterized frame must carry sample task / settings text.
 # ---------------------------------------------------------------------------
 
-suite "EX-M14 Gap 1 — TUI adapter streams real demo content":
+suite "TUI adapter streams real demo content":
 
   test "task_app: rasterized frame includes a sample task name from vm.tasks":
     createRoot do (dispose: proc()):
@@ -98,7 +98,7 @@ suite "EX-M14 Gap 1 — TUI adapter streams real demo content":
       flushAll()
       vm.addTask("Buy groceries"); flushAll()
       vm.addTask("Walk the dog"); flushAll()
-      vm.addTask("Ship EX-M14"); flushAll()
+      vm.addTask("Ship the release"); flushAll()
       discard task_tui.runTaskApp(h, vm)
       h.flush()
 
@@ -108,7 +108,7 @@ suite "EX-M14 Gap 1 — TUI adapter streams real demo content":
       let buf = h.screenBuffer
       check bufferContainsString(buf, "Buy groceries") or
             bufferContainsString(buf, "Walk the dog") or
-            bufferContainsString(buf, "Ship EX-M14")
+            bufferContainsString(buf, "Ship the release")
 
       # Now wrap in the TUI frame source and confirm rasterization
       # produces a non-empty pixel buffer.
@@ -154,7 +154,7 @@ suite "EX-M14 Gap 1 — TUI adapter streams real demo content":
 # from the actual demo tree, not a stub gradient.
 # ---------------------------------------------------------------------------
 
-suite "EX-M14 Gap 1 — graphical adapters stream real demo trees":
+suite "graphical adapters stream real demo trees":
 
   test "GPUI adapter rasterizes the headless task_app tree to RGBA":
     createRoot do (dispose: proc()):
@@ -230,7 +230,7 @@ suite "EX-M14 Gap 1 — graphical adapters stream real demo trees":
 # claim is grounded.
 # ---------------------------------------------------------------------------
 
-suite "EX-M14 Gap 1 — backends produce byte-distinct frames":
+suite "backends produce byte-distinct frames":
 
   test "TUI vs GPUI vs Freya frames are pairwise byte-distinct":
     var tuiFrame, gpuiFrame, freyaFrame: packet.Frame
@@ -284,7 +284,7 @@ suite "EX-M14 Gap 1 — backends produce byte-distinct frames":
     check not framesByteEqual(tuiFrame, freyaFrame)
     check not framesByteEqual(gpuiFrame, freyaFrame)
 
-  test "EX-M15: Freya task_app vs Freya settings_app frames are byte-distinct":
+  test "Freya task_app vs Freya settings_app frames are byte-distinct":
     ## Pre-EX-M15, the Freya launcher's `--demo=settings` branch fell
     ## back to task_app and produced byte-identical pixels to the task
     ## demo. The launcher's settings branch now wires the

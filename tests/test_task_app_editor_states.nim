@@ -189,7 +189,7 @@ suite "task editor states":
     check vm.totalCount == 3
     vm.clearCompleted()
     discard ctx.stepUntil(5000, settled)
-    check vm.tasks.val.names == @["Ship EX-M14", "Water the plants"]
+    check vm.tasks.val.names == @["Ship the release", "Water the plants"]
     check vm.lastError.val.isNone
     vm.dispose()
 
@@ -255,7 +255,7 @@ suite "task editor states":
     defer: ctx.uninstall()
     let vm = newLauncherTaskVM()
     check vm.tasks.val.names == @["Buy groceries", "Walk the dog",
-                                  "Ship EX-M14"]
+                                  "Ship the release"]
     applyTaskStory(vm, task_ids.TaskAppPagesCompleted)
     check vm.filter.val == fmCompleted
     check vm.completedCount == 3

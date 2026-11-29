@@ -168,7 +168,7 @@ proc choiceSelectOf(row: GpuiElement): GpuiElement =
 # Test fixtures.
 # ---------------------------------------------------------------------------
 
-suite "EX-M12: settings GPUI shell + leaves end-to-end":
+suite "settings GPUI shell + leaves end-to-end":
 
   test "mount: grid root has two columns; layout=grid":
     let catalog = buildDemoSettingsCatalog()

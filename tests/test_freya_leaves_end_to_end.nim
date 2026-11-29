@@ -46,7 +46,7 @@ import isonim_freya/renderer
 import task_app/main_freya as freya_app
 import ./helpers/async_drive
 
-suite "EX-M4: Freya leaves drive the canonical core through the real shim":
+suite "Freya leaves drive the canonical core through the real shim":
 
   test "scripted scenario: add 3, toggle 1, filter switches stay consistent":
     let drv = newAsyncDriver()

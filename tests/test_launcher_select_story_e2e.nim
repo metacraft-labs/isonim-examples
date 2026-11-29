@@ -232,7 +232,7 @@ proc fetchManifestsForStories(l: Launcher; storyIds: seq[string]):
 # Suite
 # ---------------------------------------------------------------------------
 
-suite "RS-M12: story-driven launcher dispatch (end-to-end)":
+suite "story-driven launcher dispatch (end-to-end)":
 
   test "select-story re-seeds the launcher VM and emits fresh element-tree":
     when defined(windows):
@@ -277,7 +277,7 @@ suite "RS-M12: story-driven launcher dispatch (end-to-end)":
           for i in 1 ..< byLauncherSets.len:
             let other = byLauncherSets[i][storyIndex]
             if other != reference:
-              echo "RS-M12 parity diff for storyId \"",
+              echo "Select-story parity diff for storyId \"",
                    storyIds[storyIndex], "\" (",
                    launchers[0].name, " vs ", launchers[i].name, "):"
               echo "  ", launchers[0].name, " only: ",

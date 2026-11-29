@@ -137,7 +137,7 @@ proc findItemRowByLabel(groupSection: TerminalNode;
 # Test fixture — fresh VM + harness per `setUp` to avoid leftover state.
 # ---------------------------------------------------------------------------
 
-suite "EX-M10: settings TUI shell + leaves end-to-end":
+suite "settings TUI shell + leaves end-to-end":
 
   test "mount: shell paints every group header and only expanded items":
     let catalog = buildDemoSettingsCatalog()

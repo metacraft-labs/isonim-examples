@@ -161,7 +161,7 @@ when defined(macosx):
   # Suite
   # -------------------------------------------------------------------------
 
-  suite "EX-M23c / RS-M11c: Cocoa launcher element-tree":
+  suite "Cocoa launcher element-tree":
 
     setup:
       randomize()
@@ -303,6 +303,6 @@ when defined(macosx):
       check r.seenAfter >= 1
 
 else:
-  suite "EX-M23c: Cocoa launcher element-tree (macOS gate)":
+  suite "Cocoa launcher element-tree (macOS gate)":
     test "compile-time gated; see test_cocoa_launcher_element_tree.nim header":
       check true

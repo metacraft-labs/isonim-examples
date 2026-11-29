@@ -164,7 +164,7 @@ proc stop(l: Launcher) =
 # Suite
 # ---------------------------------------------------------------------------
 
-suite "EX-M23 / RS-M11: TUI launcher element-tree":
+suite "TUI launcher element-tree":
 
   setup:
     randomize()
@@ -211,7 +211,7 @@ suite "EX-M23 / RS-M11: TUI launcher element-tree":
       check manifest.surfaceWidth > 0
       check manifest.surfaceHeight > 0
       # The launcher seeds three tasks ("Buy groceries",
-      # "Walk the dog", "Ship EX-M14"); each must surface as a
+      # "Walk the dog", "Ship the release"); each must surface as a
       # `task_app/views/TaskRow#<id>` manifest entry.
       var taskRowCount = 0
       var filterBarCount = 0

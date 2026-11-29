@@ -105,7 +105,7 @@ const MinLatencyMs = 30
   ## The demo connection's shortest answer (`newAsyncDriver`'s default
   ## `latencyMin`), passed explicitly where a test relies on it.
 
-suite "EX-M18: Fake-time async test patterns":
+suite "Fake-time async test patterns":
 
   test "100 mixed ops complete in well under 100 ms wall-clock":
     ## The headline assertion. With 30-50 ms latency per op, 100 real
@@ -172,7 +172,7 @@ suite "EX-M18: Fake-time async test patterns":
     let elapsed = epochTime() - started
     # Emit the elapsed time so the verification log captures it across
     # the asyncdispatch / chronos backend matrix.
-    echo "[EX-M18] 100 mixed ops elapsed: ", (elapsed * 1000.0), " ms"
+    echo "[async perf] 100 mixed ops elapsed: ", (elapsed * 1000.0), " ms"
 
     check elapsed < 0.100               # < 100 ms wall-clock for 100 sim ops
     check vm.lastError.val.isNone        # no spurious errors

@@ -31,7 +31,7 @@ import isonim_tui/events
 import task_app/main_tui
 import ./helpers/async_drive
 
-suite "EX-M2: migrated TUI leaves drive the real-stack pipeline":
+suite "TUI leaves drive the real-stack pipeline":
   test "scripted scenario: add, toggle, filter — VM and tree stay in sync":
     let drv = newAsyncDriver()
     defer: drv.shutdown()
