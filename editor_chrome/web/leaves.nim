@@ -13,30 +13,32 @@
 ## ``isonim/src/isonim/editor/views/shell.nim``). The renderer
 ## interprets the inner string as raw HTML, which is what we want for
 ## ``<svg>...</svg>`` payloads.
+##
+## Each leaf that makes nodes builds them in one ``ui(r):`` block.
+## ``chromeIconsAddStatusDot`` and ``chromeIconsAppendChild`` place a node
+## in one the view hands them, which is what the leaf protocol asks of
+## them.
 
+import isonim/core/computation  # createRenderEffect (the DSL wraps dynamic attrs in it)
+import isonim/dsl/ui
 import isonim/testing/mock_dom
 
 import editor_chrome/core/types
 
 proc chromeIconsCreateRoot*(r: MockRenderer): MockNode =
-  let node = r.createElement("div")
-  r.setAttribute(node, "class", "chrome-icons")
-  r.setAttribute(node, "data-app", "editor-chrome")
-  node
+  ui(r):
+    tdiv(class = "chrome-icons", `data-app` = "editor-chrome")
 
 proc chromeIconsCreateBar*(r: MockRenderer): MockNode =
-  let node = r.createElement("div")
-  r.setAttribute(node, "class", "chrome-icons-bar")
-  r.setAttribute(node, "role", "toolbar")
-  node
+  ui(r):
+    tdiv(class = "chrome-icons-bar", role = "toolbar")
 
 proc chromeIconsCreateButton*(r: MockRenderer; cls, ariaLabel: string):
                               MockNode =
-  let node = r.createElement("button")
-  r.setAttribute(node, "type", "button")
-  r.setAttribute(node, "class", cls)
-  r.setAttribute(node, "aria-label", ariaLabel)
-  node
+  let classes = cls
+  let label = ariaLabel
+  ui(r):
+    button(`type` = "button", class = classes, `aria-label` = label)
 
 proc chromeIconsSetSvgContent*(r: MockRenderer; node: MockNode;
                                svg: string) =
@@ -62,24 +64,20 @@ proc statusClassFor(kind: ChromeIconsStatusKind): string =
 
 proc chromeIconsAddStatusDot*(r: MockRenderer; node: MockNode;
                               kind: ChromeIconsStatusKind) =
-  let dot = r.createElement("span")
-  r.setAttribute(dot, "class", statusClassFor(kind))
-  r.setAttribute(dot, "data-status-kind", $kind)
+  let dot = ui(r):
+    span(class = statusClassFor(kind), `data-status-kind` = $kind)
   r.appendChild(node, dot)
 
 proc chromeIconsCreateLegend*(r: MockRenderer; label, license: string):
                               MockNode =
-  let node = r.createElement("footer")
-  r.setAttribute(node, "class", "chrome-icons-legend")
-  let labelEl = r.createElement("span")
-  r.setAttribute(labelEl, "class", "legend-label")
-  r.appendChild(labelEl, r.createTextNode(label))
-  let licenseEl = r.createElement("span")
-  r.setAttribute(licenseEl, "class", "legend-license")
-  r.appendChild(licenseEl, r.createTextNode(license))
-  r.appendChild(node, labelEl)
-  r.appendChild(node, licenseEl)
-  node
+  let caption = label
+  let terms = license
+  ui(r):
+    footer(class = "chrome-icons-legend"):
+      span(class = "legend-label"):
+        text caption
+      span(class = "legend-license"):
+        text terms
 
 proc chromeIconsAppendChild*(r: MockRenderer; parent, child: MockNode) =
   r.appendChild(parent, child)
