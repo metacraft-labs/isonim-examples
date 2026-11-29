@@ -316,10 +316,11 @@ when defined(macosx):
     r.setAttribute(toggleBtn, "type", "checkbox")
     if t.completed:
       r.setAttribute(toggleBtn, "checked", "true")
-    # Pin the intrinsic UISwitch frame (51 x 31 pt) so Yoga reserves
-    # the natural-control footprint instead of stretching the switch.
-    r.setStyle(toggleBtn, "width", "51")
-    r.setStyle(toggleBtn, "height", "31")
+    # No size here: the renderer reserves the switch's own frame size,
+    # which UIKit reports (`sizeThatFits:`) and which the switch keeps
+    # whatever frame it is given. It changed with iOS 26 (51 pt wide
+    # before, 63 pt since), so a size written here let the switch run
+    # into the label.
     r.addEventListener(toggleBtn, "click", makeToggleHandler(vm, t.id))
     r.appendChild(row, toggleBtn)
 
