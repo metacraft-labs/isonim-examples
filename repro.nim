@@ -365,6 +365,9 @@ const testStems: seq[string] = @[
   "test_editor_streaming_preview",
   "test_editor_backend_frame_sources",
   "test_editor_backends_input_dispatch",
+  # The tui-term bridge binds loopback (read back from the socket); binds a
+  # real ephemeral socket in-process, spawns no launcher.
+  "test_tui_term_bridge_binds_loopback",
 ]
 
 package isonim_examples:

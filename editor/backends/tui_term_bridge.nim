@@ -27,7 +27,7 @@
 ##     produced since the last flush.
 
 import std/[asyncdispatch, asynchttpserver, asyncnet, base64, httpcore,
-            nativesockets, strutils]
+            importutils, nativesockets, strutils]
 import std/sha1 as sha1Mod
 
 import isonim_tui_serve
@@ -70,6 +70,7 @@ type
   TerminalBridgeServer* = ref object
     cfg: TerminalBridgeConfig
     httpServer: AsyncHttpServer
+    listening: bool
 
   ConnectionState = ref object
     closed: bool
@@ -276,9 +277,48 @@ proc newTerminalBridgeServer*(cfg: TerminalBridgeConfig):
                               TerminalBridgeServer =
   TerminalBridgeServer(cfg: cfg, httpServer: newAsyncHttpServer())
 
-proc serve*(s: TerminalBridgeServer) {.async.} =
+proc listen*(s: TerminalBridgeServer) =
+  ## Bind and listen on loopback, without accepting yet. Idempotent.
+  ##
+  ## The address is fixed to isonim-tui-serve's `DefaultAddress`
+  ## (`127.0.0.1`) rather than configurable: this bridge has no
+  ## authentication check, and listening on other interfaces requires one.
+  ## Passing no address to `asynchttpserver` would bind every interface.
+  if s.listening:
+    return
+  s.httpServer.listen(s.cfg.port, DefaultAddress)
+  s.listening = true
+
+proc boundAddress*(s: TerminalBridgeServer): string =
+  ## The address the listening socket is bound to, read back from the
+  ## socket (`getsockname`). Before `listen` it is the empty string.
+  if not s.listening:
+    return ""
+  # `asynchttpserver` keeps its socket private and offers only `getPort`.
+  privateAccess(AsyncHttpServer)
+  result = getLocalAddr(s.httpServer.socket)[0]
+
+proc boundPort*(s: TerminalBridgeServer): Port =
+  ## The port actually bound (meaningful for `Port(0)`); the configured
+  ## port before `listen`.
+  if not s.listening: s.cfg.port else: s.httpServer.getPort()
+
+proc acceptLoop*(s: TerminalBridgeServer) {.async.} =
+  ## Accept forever. `listen` must have been called.
   proc cb(req: Request) {.async.} =
     await handler(req, s.cfg)
-  await s.httpServer.serve(s.cfg.port, cb)
+  while true:
+    await s.httpServer.acceptRequest(cb)
+
+proc serve*(s: TerminalBridgeServer) {.async.} =
+  ## `listen` on loopback, then `acceptLoop`.
+  s.listen()
+  await s.acceptLoop()
+
+proc close*(s: TerminalBridgeServer) =
+  ## Stop listening; open connections are owned by their own futures.
+  if s.listening:
+    s.httpServer.close()
+    s.listening = false
 
 proc port*(s: TerminalBridgeServer): Port = s.cfg.port
