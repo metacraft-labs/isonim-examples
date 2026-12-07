@@ -83,14 +83,31 @@ cross-renderer parity tests (`tests/test_vm_parity_across_renderers.nim`,
 ## Commands
 
 ```sh
-just build           # build every test binary
-just test            # the orc matrix, the async-perf matrix and the JS tests
+just build           # repro build: every test binary and JS test bundle
+just test            # repro test: the orc matrix, the async-perf matrix and
+                     #   the JS tests
+just test-matrix     # the same tests as `just test`, run directly with nim
 just test-all        # every memory-manager / threads leg, and the JS tests
+just test-runquota-bridge # the {{rq}} RunQuota bridge of the direct recipes
 just lint            # nim check + nixfmt --check + markdownlint
 just format          # nimpretty + nixfmt
 just build-backends  # the editor's per-backend launchers (Linux)
 just editor-serve    # build the editor and serve it on port 8091
 ```
+
+`just build` and `just test` run the Reprobuild graph in `repro.nim`, which
+takes a RunQuota lease for each action. `repro.nim` reads `test-matrix` and
+the recipes it runs (`test-orc`, `test-async-perf-matrix`, `test-js`) from the
+Justfile and makes edges of every test they run, and it refuses to evaluate
+when one of their lines changes in a way it does not model, so a test added
+to them runs under `just test` too. Every other recipe that runs `nim`,
+`node`, `npx` or `nix build` itself puts `{{rq}}` (`runquota.just`) in front of
+it, so it takes a lease from the host's budget where RunQuota is installed and
+runs unchanged where it is not; `RQ=` turns the bridge off for one run. The
+editor's long-running server (`editor-serve`, `editor-serve-all`) is the
+exception: a lease would be held for as long as it serves. Keep
+the prefix on any heavy command you add: `just test-runquota-bridge` fails
+when a bridged recipe loses it.
 
 The matrix recipes (`test-arc`, `test-orc`, `test-refc`,
 `test-threads-off`) exercise the mm x mode x threads grid over every
@@ -100,7 +117,8 @@ top-level `tests/test_*.nim`.
 `nim js -d:nodejs` and runs them under Node through
 `../isonim/tools/run_nim_js_test.py`. Its list of tests is explicit
 (the `js-tests` variable in the Justfile), because the other tests are
-synchronous C tests. `just test` and `just test-all` both run it.
+synchronous C tests. `just test`, `just test-matrix` and `just test-all` run
+it.
 
 `just test-browser-task`, `just test-browser-settings`,
 `just test-browser-conversation` and `just test-browser-chrome` drive each
@@ -119,7 +137,8 @@ tests/                          # Nim tests; tests/browser/ (Playwright)
 .github/workflows/              # lint + test + matrix
 flake.nix                       # nix devShell + checks
 Justfile                        # build/test/lint/format
-repro.nim                       # reprobuild package (test edges)
+runquota.just                   # the {{rq}} RunQuota bridge
+repro.nim                       # reprobuild package (build + test graph)
 isonim_examples.nimble          # single source of truth for version
 AGENTS.md                       # this file (README.md is a symlink to it)
 ```

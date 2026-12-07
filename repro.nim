@@ -138,34 +138,60 @@
 ## resolves from source.
 ##
 ## ===========================================================================
-## TEST CORPUS — the ``Justfile`` ``tests`` list (every top-level
-## ``tests/test_*.nim``) modelled as the two-edge test template
+## TEST CORPUS — everything ``just test-matrix`` (the former ``just test``)
+## runs, read from the ``Justfile``
 ## ===========================================================================
 ##
-## Compile profile reproduces ``just test`` → ``test-orc`` → ``_matrix orc
-## release on`` (``nim c --mm:orc -d:release --threads:on``) — the default
-## matrix point. (The ``debug`` matrix point + the arc/refc/threads-off
-## matrix cells are alternate CONFIGURATIONS of the same test list, not
-## additional tests; the single default point stands in for them, matching
-## every landed sibling recipe.) Per file: a compile BUILD edge
-## (``buildNimUnittest.build`` → ``build/test-bin/<stem>``, collected into
-## ``test-builds``) + an EXECUTE edge (``edge.testBinary.run``, collected into
-## ``test``) — the two-edge template from Package-Model.md §"The test
-## template". Every EXECUTE edge transitively depends on its BUILD edge, so
-## ``repro build test`` / ``repro test`` materialise the runnable closure.
+## ``just test`` is ``repro test`` and ``just build`` is ``repro build``, so this
+## graph runs at least what the former ``just test`` ran. That recipe is now
+## ``test-matrix`` (``test-orc test-async-perf-matrix test-js``), and the graph
+## reads it and the recipes it names from the ``Justfile`` (``staticRead``):
+##
+##   * ``test-orc``: one ``just _matrix <mm> <mode> <threads>`` line per matrix
+##     point (orc release and orc debug, threads on). ``_matrix`` runs every
+##     file of the ``tests`` list, which is every top-level
+##     ``tests/test_*.nim``. The graph lists that directory at compile time
+##     (``walkDir``), so a new test file is in the graph without an edit here,
+##     and makes one BUILD edge (``buildNimUnittest.build`` →
+##     ``build/test-bin/<stem>[_<point>]``, collected into ``test-builds``) and
+##     one EXECUTE edge (``edge.testBinary.run``, collected into ``test``) per
+##     file and point. The release point keeps the ids and binaries this graph
+##     has always had; the other points add a suffix (``_debug``).
+##   * ``test-async-perf-matrix``: the fake-time async-perf demo under each
+##     async backend. A line that is exactly a matrix leg (``test-async-perf``:
+##     orc, release, threads at Nim's default ``on``) is that leg's edge; the
+##     ``asyncdispatch`` line gets edges of its own; the ``chronos`` line, which
+##     probes for chronos with ``nim check`` and skips when it is absent, is a
+##     shell edge that runs the line as written.
+##   * ``test-js``: each file of the ``js-tests`` list, compiled with ``nim js
+##     -d:nodejs`` and run under node through isonim's
+##     ``tools/run_nim_js_test.py``, which also fails on the failure markers
+##     Nim's JS unittest can exit 0 with.
+##
+## Each of these recipes is checked for the exact shape modelled here (the
+## ``tests`` glob, the ``nim-flags`` and ``src-paths`` values, the ``_matrix``
+## and ``test-js`` command lines, the async-perf flags). A change the graph
+## does not model stops the evaluation with a message naming the recipe, so a
+## leg is never silently dropped from ``just test``.
+##
+## Every test runs as the recipe runs it, including the ones that need what a
+## headless host may lack: the launcher tests start a built
+## ``build/backends/isonim-examples-<renderer>`` (``just build-backends``), the
+## Android device tests need ``adb`` and a device, and the GPUI / Freya tests
+## load the renderers' prebuilt Rust shims. They pass or fail here exactly as
+## they do under ``just test-matrix``.
 ##
 ## ``paths = @[".", "tests", <non-uses: trees>]`` supplies the repo ROOT (so
 ## ``import task_app/...`` / ``settings_app/...`` / ``services/...`` /
 ## ``editor/...`` resolve — the ``config.nims`` ``switch("path", "$config")``
-## equivalent), the ``tests`` root (``config.nims``' ``--path:tests`` — the
-## per-test helpers under ``tests/helpers/`` resolve via ``import
-## ./helpers/...``), the two THIRD-PARTY status-im trees, and the two
+## equivalent), the ``tests`` root (the ``Justfile``'s ``src-paths``,
+## ``--path:tests`` — the per-test helpers under ``tests/helpers/`` resolve via
+## ``import ./helpers/...``), the two THIRD-PARTY status-im trees, and the two
 ## isonim-android roots. The THIRTEEN library-sibling ``src`` roots are
 ## threaded off the ``uses:`` ``nimPathDirs`` channel, NOT spelled here. The
-## ``--styleCheck`` / ``--skipParentCfg`` / ``--skipUserCfg`` switches from
-## the ``Justfile`` ``nim-flags`` are style/hermeticity flags that don't
-## affect the produced binary and aren't part of the typed ``nim c`` surface,
-## so they're omitted (style-check hints are non-fatal per the charter).
+## ``Justfile``'s ``nim-flags`` (``--styleCheck:usages --styleCheck:error``)
+## are set in ``config.nims``, which every compile here reads, because the
+## typed ``nim c`` / ``nim js`` calls have no flag for them.
 ##
 ## **Freya-shim rpath.** The Freya renderer's ``bindings.nim`` FFI is a
 ## bare-soname ``{.dynlib: "libfreya_nim_shim.so".}`` (unlike the GPUI
@@ -181,78 +207,6 @@
 ## dev shell has no ``cargo`` tool to rebuild it here — it is out-of-band, per
 ## the isonim-freya recipe header). The GPUI shim likewise must be prebuilt in
 ## the sibling; both are present from the landed sibling recipe builds.
-##
-## ===========================================================================
-## DEFERRED / not-modelled tests (documented, NOT deleted or weakened)
-## ===========================================================================
-##
-## (A) **Launcher-subprocess frame-streaming tests (6).** These tests
-##     ``startProcess`` a real per-backend launcher binary
-##     (``build/backends/isonim-examples-<renderer>``), wait for it to BIND a
-##     TCP socket, then drive a WebSocket handshake and assert on a
-##     continuous, wall-clock-timed FRAME STREAM (idle-frame counts, manifest
-##     re-emission cadence, story-switch round-trips). They are live
-##     subprocess frame-streaming integration paths with real socket-bind +
-##     frame-cadence deadlines — genuinely environment-sensitive beyond the
-##     engine's direct-binary (run-to-exit-0) runner, and the gpui/freya
-##     launchers additionally need their native shim resolvable + a
-##     rasterisable surface in the SPAWNED CHILD. Verified: the launchers
-##     BUILD headlessly and each test's FIRST subtest ("manifest arrives" /
-##     "boot") passes, but the idle-frame-streaming + story-switch subtests
-##     fail under the sandbox (``framesObserved`` / ``initialManifests`` stay
-##     0; gpui/freya children "did not bind within 4s"). Deferred as a
-##     display/streaming-runtime env-block, NOT weakened. The six:
-##       - ``test_tui_launcher_element_tree``     (idle-frame stream cadence)
-##       - ``test_gpui_launcher_element_tree``    (child shim bind + stream)
-##       - ``test_freya_launcher_element_tree``   (child shim bind + stream)
-##       - ``test_tui_term_launcher_e2e``         (D/M/P stream + select-story)
-##       - ``test_launcher_select_story_e2e``     (story-driven launcher spawn)
-##       - ``test_cross_renderer_component_paths`` (spawns the tui-term
-##         launcher to compare cross-renderer manifests)
-##
-## (B) **Android device tests (2).** These assert a real Android device /
-##     emulator is reachable via ``adb`` (``adbDevicePresent()`` /
-##     ``adbDeviceCount() >= 1``) and/or spawn the host-side
-##     ``isonim-examples-android`` launcher that talks to a device over
-##     ``adb``. No device/emulator is attachable in this headless sandbox, so
-##     both hard-fail on the device precondition (they self-document the
-##     failure as intentional: "requires at least one device … Attach an
-##     emulator / device and re-run"). Deferred as a real-device env-block:
-##       - ``test_android_launcher_device_only`` (``adb devices`` gate)
-##       - ``test_android_launcher_element_tree`` (``adb`` device + launcher)
-##
-## (C) **``test_freya_leaves_end_to_end`` — RESOLVED + RE-INCLUDED.** This test
-##     formerly SEGV'd under reprobuild's EXECUTE edge (which ``LD_PRELOAD``s
-##     ``librepro_monitor_shim.so``) deep in isonim's reactive core
-##     (``runTaskApp`` → ``buildTaskApp`` → ``taskList`` → ``createComputation``
-##     → ``visibleTasks`` → ``trackRead`` nil read), though it passed cleanly
-##     un-monitored. That SEGV was the old monitor-shim x86-64 syscall-scanner
-##     defect (the INT3 syscall-trap patcher mis-identifying a ``0f 05`` byte
-##     pair inside a ``call``/``jmp rel32`` displacement — the rmdir-rel32
-##     SIGILL class) perturbing the reactive graph, NOT an isonim bug. That
-##     defect is now durably fixed in ``nim-stackable-hooks`` (the hardened
-##     ``looksLikeLinuxX8664Syscall`` / ``visitLinuxX8664SyscallMemory`` rel32
-##     guard) and the reprobuild flake pin is bumped to the hardened rev.
-##     Re-assessed under the HARDENED shim: the test now passes both subtests to
-##     exit 0 under an ``LD_PRELOAD`` of the freshly-built hardened
-##     ``librepro_monitor_shim.so`` (``[OK] scripted scenario …`` / ``[OK]
-##     render plan …``), identical to its standalone (un-monitored) exit-0 run —
-##     no SEGV. It is therefore RE-INCLUDED in ``testStems`` above and runs
-##     green under the reprobuild EXECUTE edge. NOT weakened — every structural
-##     + count + designed-checkbox-glyph assertion runs.
-##
-## All OTHER top-level ``tests/test_*.nim`` are MODELLED + green: the
-## shared-VM / async-fake-time cores, the settings + task_app cross-renderer
-## parity + round-trip suites (which construct + drive TUI / GPUI / Freya
-## renderers), the tui + gpui leaves end-to-end suites, the cross-compile
-## GATE tests (``test_cocoa_leaves_compile`` drives
-## ``nim check --os:macosx``; ``test_android_leaves_compile`` drives ``nim
-## check --os:android -d:mockJni`` — both COMPILE-check other-OS renderer
-## leaves headlessly from this Linux host and pass because the renderer
-## siblings resolve), the editor workspace / streaming / frame-source / input
-## suites, and the ``*_macos_only`` / ``*_android_only`` / cocoa
-## ``*_launcher_element_tree`` tests that self-gate ``when defined(macosx)`` /
-## ``when defined(android)`` and compile to an exit-0 no-op shell on Linux.
 ##
 ## **Product fix folded in (separate commit).** ``test_freya_leaves_end_to_end``
 ## asserted the OLD ASCII checkbox markers ``[ ]`` / ``[x]``, but the Freya
@@ -270,9 +224,11 @@
 ## It is also required for the ``uses:`` declarations to resolve at all
 ## ("typed tool provisioning is required for uses declarations").
 
-import std/os
+
+import std/[algorithm, os, strutils]
 import repro_project_dsl
 import repro_dsl_stdlib/foreign_env
+import repro_dsl_stdlib/packages/sh as sh
 
 # ``ct_test_nim_unittest`` supplies the ``buildNimUnittest.build(...)`` typed
 # tool used by every test BUILD edge and the ``edge.testBinary.run(...)`` UFCS
@@ -294,81 +250,194 @@ const repoRoot = currentSourcePath().parentDir()
 let freyaShimRpath =
   absolutePath(repoRoot / ".." / "isonim-freya" / "rust" / "target" / "debug")
 
-# The HEADLESS-runnable native corpus — every top-level ``tests/test_*.nim``
-# in the ``Justfile`` ``tests`` list MINUS the six launcher-subprocess
-# frame-streaming tests (set A) and the two Android device tests (set B),
-# per the module docstring = 34 modelled files. (``test_freya_leaves_end_to_end``,
-# formerly set C, is now RE-INCLUDED — the monitor-shim scanner defect that
-# caused its reactive-core SEGV is durably fixed.) Each compiles + runs to
-# exit 0 under the reprobuild EXECUTE edge (monitor-shim ``LD_PRELOAD``) with
-# the default matrix flags (``--mm:orc -d:release --threads:on``); the
-# ``*_macos_only`` / ``*_android_only`` / cocoa ``*_launcher_element_tree``
-# files self-``skip()`` / compile to an empty shell via their
-# ``when defined(<os>)`` guards (verified exit 0).
-const testStems: seq[string] = @[
-  # ---- shared-VM / async-fake-time cores ----
-  "test_vm_round_trip",
-  "test_task_app_async_vm",
-  "test_task_app_vm_with_mocks",
-  "test_task_app_editor_states",
-  "test_task_app_list_loading",
-  "test_task_leaf_trees",
-  "test_settings_leaf_trees",
-  "test_chrome_icons_leaf_trees",
-  "test_chrome_icons_vm",
-  "test_chrome_icons_editor_states",
-  "test_task_measure_readiness",
-  "test_task_android_view_root",
-  "test_async_perf_demo",
-  "test_product_roots_real_service",
-  "test_demo_services",
-  "test_repo_requirements_skeleton",
-  "test_no_legacy_apis",
-  # ---- task_app views / web target ----
-  "test_views_compile_cross_renderer",
-  "test_web_target_compiles",
-  "test_vm_parity_across_renderers",
-  # ---- task_app per-renderer leaves end-to-end ----
-  "test_tui_leaves_end_to_end",
-  "test_gpui_leaves_end_to_end",
-  # ``test_freya_leaves_end_to_end`` is RE-INCLUDED: the reactive-core
-  # ``trackRead`` SEGV that formerly appeared only under reprobuild's
-  # monitor-shim ``LD_PRELOAD`` was the old monitor-shim x86-64 syscall-scanner
-  # defect (now durably fixed in ``nim-stackable-hooks``; reprobuild flake pin
-  # bumped). Under the fixed shim it runs the real Freya composition root
-  # through the sibling Rust shim and passes every subtest.
-  "test_freya_leaves_end_to_end",
-  # ---- cross-compile GATE tests (nim check --os:<other> over a fixture) ----
-  "test_cocoa_leaves_compile",     # nim check --os:macosx
-  "test_android_leaves_compile",   # nim check --os:android -d:mockJni
-  # ---- per-renderer *_only self-skip / compile-shell tests (Linux no-op) ----
-  "test_cocoa_leaves_macos_only",
-  "test_cocoa_launcher_macos_only",
-  "test_cocoa_launcher_element_tree",
-  "test_settings_cocoa_macos_only",
-  "test_android_leaves_android_only",
-  # ---- settings_app suites ----
-  "test_settings_vm_round_trip",
-  "test_settings_app_async_vm",
-  "test_settings_vm_with_mocks",
-  "test_settings_editor_states",
-  "test_settings_measure_readiness",
-  "test_settings_android_view_root",
-  "test_settings_tui_end_to_end",
-  "test_settings_web_end_to_end",
-  "test_settings_web_provisional",
-  "test_settings_gpui_end_to_end",
-  "test_settings_parity_across_renderers",
-  "test_settings_components_compile_cross_renderer",
-  # ---- editor workspace / streaming / frame-source / input suites ----
-  "test_editor_workspace",
-  "test_editor_streaming_preview",
-  "test_editor_backend_frame_sources",
-  "test_editor_backends_input_dispatch",
-  # The tui-term bridge binds loopback (read back from the socket); binds a
-  # real ephemeral socket in-process, spawns no launcher.
-  "test_tui_term_bridge_binds_loopback",
-]
+# --- What the ``Justfile``'s ``test-matrix`` runs ---------------------------
+# (See TEST CORPUS in the module docstring.) The helpers below read the
+# ``Justfile`` text at compile time. Each ``doAssert`` names the recipe or
+# variable whose shape changed, so a change the graph does not model stops
+# the evaluation instead of dropping a leg from ``just test``.
+
+const justfileText = staticRead("Justfile")
+
+proc justVar(justfile, name: string): string =
+  ## The right-hand side of the ``name := ...`` assignment, as written.
+  for line in justfile.splitLines:
+    if line.startsWith(name & " := "):
+      return line[(name & " := ").len .. ^1]
+  doAssert false, "the Justfile has no `" & name & " := ...` line"
+
+proc justRecipeHeader(justfile, recipe: string): string =
+  ## The ``recipe [params]: [deps]`` line of ``recipe``.
+  for line in justfile.splitLines:
+    if line.len == 0 or line[0] in {' ', '\t', '#'}: continue
+    let colon = line.find(':')
+    if colon <= 0 or (colon + 1 < line.len and line[colon + 1] == '='):
+      continue
+    let words = line[0 ..< colon].splitWhitespace
+    if words.len > 0 and words[0] == recipe:
+      return line
+  doAssert false, "the Justfile has no `" & recipe & ":` recipe"
+
+proc justRecipeDeps(justfile, recipe: string): seq[string] =
+  ## The recipes ``recipe`` depends on, in order.
+  let header = justRecipeHeader(justfile, recipe)
+  header[header.find(':') + 1 .. ^1].splitWhitespace
+
+proc justRecipeLines(justfile, recipe: string): seq[string] =
+  ## The command lines of ``recipe``: its indented body with comments (and a
+  ## shebang) and blank lines dropped, each ``\``-continued line joined into
+  ## one, a leading ``@`` and every ``{{rq}} `` bridge prefix removed, and
+  ## runs of blanks collapsed to one.
+  let header = justRecipeHeader(justfile, recipe)
+  var inBody = false
+  var pending = ""
+  for raw in justfile.splitLines:
+    if not inBody:
+      if raw == header: inBody = true
+      continue
+    if raw.len > 0 and raw[0] notin {' ', '\t'}: break
+    var line = raw.strip
+    if pending.len == 0 and (line.len == 0 or line.startsWith("#")): continue
+    if pending.len == 0 and line.startsWith("@"): line = line[1 .. ^1]
+    let continued = line.endsWith("\\")
+    if continued: line = line[0 ..< ^1]
+    pending.add(line & " ")
+    if not continued:
+      result.add pending.replace("{{rq}} ", "").splitWhitespace.join(" ")
+      pending = ""
+  doAssert pending.len == 0, "the `" & recipe & "` recipe ends in a `\\`"
+
+type
+  MatrixPoint = object
+    mm, mode, threads: string  ## ``_matrix``'s three parameters
+    suffix: string             ## of the edge ids and binaries
+
+  AsyncLeg = object
+    recipe: string             ## the ``test-async-perf-*`` recipe
+    source: string
+    mm: string
+    defines: seq[string]
+    threads: string            ## ``--threads:`` value, "" = Nim's default
+    shell: string              ## non-empty: the line, run as written
+
+const
+  expectedTestsGlob =
+    "`find tests -maxdepth 1 -type f -name 'test_*.nim' | sort | tr '\\n' ' '`"
+  # The flags ``nim-flags`` and ``src-paths`` add. The graph gets the first
+  # from ``config.nims`` and the second as the ``tests`` entry of
+  # ``basePaths``; a flag added to either variable has to be modelled here.
+  expectedNimFlags = "\"--styleCheck:usages --styleCheck:error\""
+  expectedSrcPaths = "\"--path:tests\""
+  expectedMatrixLine = "if ! nim c {{nim-flags}} {{src-paths}} " &
+    "--mm:{{mm}} -d:{{mode}} --threads:{{threads}} -r \"$t\" 2>&1 | " &
+    "tee -a test-logs/{{mm}}-{{mode}}-threads-{{threads}}.log; then"
+  expectedJsLine = "if ! { nim js -d:nodejs {{nim-flags}} {{src-paths}} " &
+    "--out:\"$out\" \"$t\" && python3 ../isonim/tools/run_nim_js_test.py " &
+    "\"$out\"; } 2>&1 | tee -a test-logs/test-js.log; then"
+  # isonim's JS test runner, which ``test-js`` runs through its sibling path.
+  jsTestRunner = "../isonim/tools/run_nim_js_test.py"
+
+proc nimFlagsExpanded(): string =
+  justVar(justfileText, "nim-flags").strip(chars = {'"'}) & " " &
+    justVar(justfileText, "src-paths").strip(chars = {'"'})
+
+proc parseMatrixPoints(): seq[MatrixPoint] =
+  ## The ``just _matrix <mm> <mode> <threads>`` lines of ``test-orc``.
+  for line in justRecipeLines(justfileText, "test-orc"):
+    let w = line.splitWhitespace
+    doAssert w.len == 5 and w[0] == "just" and w[1] == "_matrix",
+      "repro.nim models `test-orc` lines of the form " &
+      "`just _matrix <mm> <mode> <threads>` only: " & line
+    var p = MatrixPoint(mm: w[2], mode: w[3], threads: w[4])
+    if p.mode != "release": p.suffix.add "_" & p.mode
+    if p.mm != "orc": p.suffix.add "_" & p.mm
+    if p.threads != "on": p.suffix.add "_threads_" & p.threads
+    for q in result:
+      doAssert q.suffix != p.suffix, "`test-orc` runs one point twice: " & line
+    result.add p
+  doAssert result.len > 0, "`test-orc` has no `just _matrix` line"
+
+proc parseAsyncLeg(recipe: string): AsyncLeg =
+  ## One ``test-async-perf-*`` recipe: a single ``nim c ... -r <source>``
+  ## line, or the chronos probe-then-run line, kept as a shell leg.
+  let lines = justRecipeLines(justfileText, recipe)
+  doAssert lines.len == 1, "repro.nim models one command line in `" &
+    recipe & "`: " & lines.join(" / ")
+  let line = lines[0]
+  result = AsyncLeg(recipe: recipe)
+  if line.startsWith("if "):
+    # The probe and the run as written, with the two variables expanded.
+    doAssert "{{" notin line.multiReplace(("{{nim-flags}}", ""),
+        ("{{src-paths}}", "")),
+      "repro.nim cannot expand this `" & recipe & "` line: " & line
+    result.shell = line.multiReplace(
+      ("{{nim-flags}}", justVar(justfileText, "nim-flags").strip(chars = {'"'})),
+      ("{{src-paths}}", justVar(justfileText, "src-paths").strip(chars = {'"'})))
+    return
+  let w = line.splitWhitespace
+  doAssert w.len >= 4 and w[0] == "nim" and w[1] == "c" and w[^2] == "-r",
+    "repro.nim models `" & recipe & "` as `nim c ... -r <source>`: " & line
+  result.source = w[^1]
+  for word in w[2 ..< ^2]:
+    if word in ["{{nim-flags}}", "{{src-paths}}"]: discard
+    elif word.startsWith("--mm:"): result.mm = word["--mm:".len .. ^1]
+    elif word.startsWith("-d:"): result.defines.add word["-d:".len .. ^1]
+    elif word.startsWith("--threads:"):
+      result.threads = word["--threads:".len .. ^1]
+    else:
+      doAssert false, "repro.nim does not model the option `" & word &
+        "` of `" & recipe & "`: " & line
+
+proc listTestStems(): seq[string] =
+  ## Every top-level ``tests/test_*.nim``, sorted: what the ``tests`` glob
+  ## (``find tests -maxdepth 1 -type f -name 'test_*.nim' | sort``) lists.
+  for kind, path in walkDir(repoRoot / "tests", relative = true):
+    if kind == pcFile and path.startsWith("test_") and path.endsWith(".nim"):
+      result.add path[0 ..< ^(".nim".len)]
+  result.sort()
+  doAssert result.len > 0, "no tests/test_*.nim found"
+
+const
+  testStems = listTestStems()
+  matrixPoints = parseMatrixPoints()
+  jsTestStems = block:
+    var stems: seq[string] = @[]
+    for word in justVar(justfileText, "js-tests").strip(chars = {'"'}).splitWhitespace:
+      doAssert word.startsWith("tests/") and word.endsWith(".nim"),
+        "unexpected entry in the Justfile's js-tests list: " & word
+      stems.add word["tests/".len ..< ^(".nim".len)]
+    stems
+
+static:
+  doAssert justVar(justfileText, "tests") == expectedTestsGlob,
+    "the Justfile's `tests` list is no longer the top-level tests/test_*.nim " &
+    "glob that repro.nim lists (listTestStems); model the new list"
+  doAssert justVar(justfileText, "nim-flags") == expectedNimFlags and
+    justVar(justfileText, "src-paths") == expectedSrcPaths,
+    "the Justfile's `nim-flags` / `src-paths` changed; give the graph's " &
+    "compiles the same flags (config.nims or basePaths) and update repro.nim"
+  doAssert justRecipeDeps(justfileText, "test-matrix") ==
+    @["test-orc", "test-async-perf-matrix", "test-js"],
+    "`test-matrix` (what `just test` ran before it ran this graph) names " &
+    "recipes repro.nim does not model"
+  doAssert justRecipeDeps(justfileText, "test-orc").len == 0 and
+    justRecipeDeps(justfileText, "test-js").len == 0
+  var matrixLines = 0
+  for line in justRecipeLines(justfileText, "_matrix"):
+    if "nim " in line:
+      doAssert line == expectedMatrixLine,
+        "repro.nim does not model this `_matrix` line: " & line
+      inc matrixLines
+  doAssert matrixLines == 1, "`_matrix` must compile each test once"
+  doAssert "for t in {{tests}}; do" in justRecipeLines(justfileText, "_matrix")
+  var jsLines = 0
+  for line in justRecipeLines(justfileText, "test-js"):
+    if "nim " in line:
+      doAssert line == expectedJsLine,
+        "repro.nim does not model this `test-js` line: " & line
+      inc jsLines
+  doAssert jsLines == 1, "`test-js` must compile each test once"
+  doAssert "for t in {{js-tests}}; do" in justRecipeLines(justfileText, "test-js")
+  doAssert justRecipeDeps(justfileText, "test-async-perf-matrix").len > 0
 
 package isonim_examples:
   defaultToolProvisioning "path"
@@ -379,13 +448,17 @@ package isonim_examples:
   uses:
     # Toolchain floor — the PATH-resolvable binaries the build needs. ``nim``
     # compiles every test binary (the ``buildNimUnittest.build`` edges below,
-    # matching the nimble file's ``requires "nim >= 2.0.0"``); ``gcc`` is the
-    # C back-end ``nim c`` shells out to and links through (it also compiles
-    # isonim's vendored Yoga C++ + the tree-sitter grammar C sources the
-    # renderer siblings pull in). Sufficient for the path-mode resolver under
+    # matching the nimble file's ``requires "nim >= 2.0.0"``) and every JS
+    # test bundle (``nim.js``); ``gcc`` is the C back-end ``nim c`` shells out
+    # to and links through (it also compiles isonim's vendored Yoga C++ + the
+    # tree-sitter grammar C sources the renderer siblings pull in).
+    # ``python3`` runs isonim's JS test runner and ``node`` the bundle it
+    # starts (``test-js``). Sufficient for the path-mode resolver under
     # ``nix develop``.
     "nim >=2.0"
     "gcc >=12"
+    "python3 >=3.9"
+    "node >=20"
 
     # The THIRTEEN landed sibling Nim-library producers this repo consumes
     # from source (SC-11 develop-mode). Naming each workspace project here
@@ -421,11 +494,12 @@ package isonim_examples:
 
   build:
     # Two-edge test template (Package-Model.md §"The test template"): one
-    # compile BUILD edge + one EXECUTE edge per test file. BUILD halves
-    # collect into ``test-builds`` (compile verification); EXECUTE halves
-    # into ``test`` so ``repro test`` / ``repro build test`` materialise the
-    # runnable closure (each execute edge transitively depends on its build
-    # edge).
+    # compile BUILD edge + one EXECUTE edge per test file and matrix point.
+    # BUILD halves collect into ``test-builds`` (compile verification);
+    # EXECUTE halves into ``test`` so ``repro test`` / ``repro build test``
+    # materialise the runnable closure (each execute edge transitively
+    # depends on its build edge). A bare ``repro build`` (``just build``)
+    # builds every edge outside ``test``: every test binary and JS bundle.
     #
     # ``basePaths`` supplies the repo ROOT (``import task_app/... /
     # settings_app/... / services/... / editor/...``), the ``tests`` root
@@ -433,14 +507,18 @@ package isonim_examples:
     # the two isonim-android roots (no ``library`` export → threaded here, not
     # via ``uses:``; see the module docstring). The THIRTEEN library-sibling
     # ``src`` roots are threaded off the ``uses:`` ``nimPathDirs`` channel,
-    # NOT listed here. Compile flags reproduce ``just test`` → ``_matrix orc
-    # release on``: ``--mm:orc`` (``mm``), ``-d:release`` (``defines``),
-    # ``--threads:on`` (``threadsOn`` default).
+    # NOT listed here.
     const basePaths = @[
       ".", "tests",
       "../nim-faststreams", "../nim-stew",
       "../isonim-android/nim-lib/src", "../isonim-android/src",
     ]
+    # The demo trees + shared helper dirs + the nimble file are declared
+    # inputs so the monitor tracks the transitively imported module trees.
+    const demoInputs = @[
+      "task_app", "settings_app", "conversation_app", "editor_chrome",
+      "services", "editor", "tests/helpers", "tests/leaf_trees",
+      "config.nims", "isonim_examples.nimble"]
 
     # Every test BUILD edge bakes the absolute Freya-shim rpath so a binary
     # that constructs a ``FreyaRenderer`` ``dlopen``s the prebuilt sibling
@@ -451,35 +529,92 @@ package isonim_examples:
 
     var testBuildActions: seq[BuildActionDef] = @[]
     var testExecuteActions: seq[BuildActionDef] = @[]
+    # What makes two legs the same test run, and the edge that runs it.
+    var legEdges: seq[tuple[key: string, run: BuildActionDef]] = @[]
 
-    for stem in testStems:
-      let source = "tests/" & stem & ".nim"
-      let binary = "build/test-bin/" & stem
+    proc legKey(source, mm: string; defines: seq[string];
+                threadsOn: bool): string =
+      var d = defines
+      d.sort()
+      source & "|" & mm & "|" & d.join(",") & "|" & $threadsOn
 
+    proc nimTest(source, name, mm: string; defines: seq[string];
+                 threadsOn: bool): BuildActionDef =
+      ## The build and execute edges of one ``nim c -r`` leg; a leg that is
+      ## exactly one already made (same source, memory manager, defines and
+      ## threads) is that leg's execute edge.
+      let key = legKey(source, mm, defines, threadsOn)
+      for (k, run) in legEdges:
+        if k == key: return run
       let edge = buildNimUnittest.build(
         source = source,
-        binary = binary,
-        defines = @["release"],
+        binary = "build/test-bin/" & name,
+        defines = defines,
         paths = basePaths,
-        mm = "orc",
+        mm = mm,
+        threadsOn = threadsOn,
         extraPassL = freyaRpathPassL,
-        actionId = "isonim-examples.test_build." & stem,
-        # The demo tree + shared helper dirs + the nimble file are declared
-        # inputs so the monitor tracks the transitively imported
-        # ``task_app/**`` / ``settings_app/**`` / ``services/**`` /
-        # ``editor/**`` / ``tests/helpers/**`` module trees.
-        extraInputs = @[
-          "task_app", "settings_app", "services", "editor",
-          "tests/helpers", "isonim_examples.nimble"])
+        actionId = "isonim-examples.test_build." & name,
+        extraInputs = demoInputs)
       testBuildActions.add(edge.action)
-
       # ``registerImplicitName = false``: the BUILD edge already owns the
-      # binary basename as the implicit target name; the explicit ``actionId``
-      # is the execute edge's selector (two-edge shape).
-      let executeEdge = edge.testBinary.run(
-        actionId = "isonim-examples.test_execute." & stem,
+      # binary basename as the implicit target name; the explicit
+      # ``actionId`` is the execute edge's selector (two-edge shape).
+      result = edge.testBinary.run(
+        actionId = "isonim-examples.test_execute." & name,
         registerImplicitName = false)
-      testExecuteActions.add(executeEdge)
+      testExecuteActions.add(result)
+      legEdges.add((key, result))
 
+    # ---- ``test-orc``: every test at every ``_matrix`` point ---------------
+    var orcActions: seq[BuildActionDef] = @[]
+    for point in matrixPoints:
+      # ``buildNimUnittest`` passes ``--threads:on`` or nothing, and Nim 2's
+      # default is on, so a threads-off point cannot be spelled here yet.
+      doAssert point.threads == "on", "repro.nim models `test-orc` points " &
+        "with threads on only, not " & point.threads
+      for stem in testStems:
+        orcActions.add nimTest("tests/" & stem & ".nim", stem & point.suffix,
+          point.mm, @[point.mode], threadsOn = true)
+
+    # ---- ``test-async-perf-matrix``: the async backends --------------------
+    var asyncActions: seq[BuildActionDef] = @[]
+    for recipe in justRecipeDeps(justfileText, "test-async-perf-matrix"):
+      let leg = parseAsyncLeg(recipe)
+      let name = recipe.replace("-", "_")
+      if leg.shell.len > 0:
+        let run = sh.shell(command = leg.shell, cacheable = false,
+          actionId = "isonim-examples.test_execute." & name,
+          extraInputs = demoInputs)
+        testExecuteActions.add(run)
+        asyncActions.add(run)
+      else:
+        # No ``--threads:`` is Nim 2's default, on; as above, off cannot be
+        # spelled by ``buildNimUnittest``.
+        doAssert leg.threads in ["", "on"], "repro.nim models `" & recipe &
+          "` with threads on only, not " & leg.threads
+        asyncActions.add nimTest(leg.source, name, leg.mm, leg.defines,
+          threadsOn = true)
+
+    # ---- ``test-js``: each ``js-tests`` file under node --------------------
+    var jsActions: seq[BuildActionDef] = @[]
+    for stem in jsTestStems:
+      let jsOut = "build/test-bin/" & stem & ".js"
+      let compile = nim.js(
+        source = "tests/" & stem & ".nim", output = jsOut,
+        defines = @["nodejs"], paths = basePaths,
+        hintsOff = true, warningsOff = true,
+        actionId = "isonim-examples.test_js_build." & stem,
+        extraInputs = demoInputs)
+      testBuildActions.add(compile)
+      let run = sh.shell(command = "python3 " & jsTestRunner & " " & jsOut,
+        cacheable = false, actionId = "isonim-examples.test_js." & stem,
+        after = @[compile], extraInputs = @[jsOut, jsTestRunner])
+      testExecuteActions.add(run)
+      jsActions.add(run)
+
+    discard collect("test-orc", orcActions)
+    discard collect("test-async-perf-matrix", asyncActions)
+    discard collect("test-js", jsActions)
     discard collect("test", testExecuteActions)
     discard collect("test-builds", testBuildActions)
