@@ -89,7 +89,8 @@ just test            # repro test: the orc matrix, the async-perf matrix and
 just test-matrix     # the same tests as `just test`, run directly with nim
 just test-all        # every memory-manager / threads leg, and the JS tests
 just test-runquota-bridge # the {{rq}} RunQuota bridge of the direct recipes
-just lint            # nim check + nixfmt --check + markdownlint
+just lint            # nim check + nixfmt --check + markdownlint +
+                     #   the Justfile's browser-deps check
 just format          # nimpretty + nixfmt
 just build-backends  # the editor's per-backend launchers (Linux)
 just editor-serve    # build the editor and serve it on port 8091

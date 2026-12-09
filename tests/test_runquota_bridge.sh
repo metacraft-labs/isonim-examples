@@ -253,7 +253,9 @@ fi
 # backends (one compile each; the chronos recipe's `nim check` probe passes
 # against the stub, so it compiles too: 4 commands) and `test-js`. The
 # `test-browser-*` recipes and `test-editor-visual-gates` also run
-# `editor-build` (`nim js` + `nix build`: 2).
+# `editor-build` (`nim js` + `nix build`: 2), and the `test-browser-*` recipes
+# run `browser-deps` too: the staged `tests/browser` has no `node_modules`, so
+# its `npm ci` runs (1).
 cases=(
   "_matrix|orc release on|${n_tests}"
   "test-matrix||$((2 * n_tests + 4 + n_js))"
@@ -269,10 +271,11 @@ cases=(
   "build-backends-android||1"
   "build-backends-ios||1"
   "editor-build||2"
-  "test-browser-conversation||3"
-  "test-browser-task||3"
-  "test-browser-settings||3"
-  "test-browser-chrome||3"
+  "browser-deps||1"
+  "test-browser-conversation||4"
+  "test-browser-task||4"
+  "test-browser-settings||4"
+  "test-browser-chrome||4"
   "editor-screenshot||1"
   "editor-screenshot-view|shell|1"
   "editor-screenshot-size|wide|1"
@@ -301,7 +304,7 @@ for c in "${cases[@]}"; do
   fi
 done
 
-for tool in node npx nix; do
+for tool in node npm npx nix; do
   if grep -q "^start .* ${tool} width=[1-9]" "${log}"; then
     ok "${tool} ran under a lease"
   else

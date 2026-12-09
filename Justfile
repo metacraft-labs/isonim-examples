@@ -193,7 +193,7 @@ _matrix mm mode threads:
       exit 1
     fi
 
-lint: lint-nim lint-nix lint-markdown
+lint: lint-nim lint-nix lint-markdown lint-justfile
 
 # Runs EVERY entry and reports at the end. `set shell := [... -e ...]`
 # above would otherwise abort this loop at the FIRST failing file, hiding
@@ -226,6 +226,12 @@ lint-markdown:
     else \
       echo "markdownlint-cli2 not available; skipping"; \
     fi
+
+# The recipe graph as `just` parses it: every recipe that runs something from
+# `tests/browser` must depend on `browser-deps`, which installs its
+# `node_modules` (`tests/test_browser_deps_recipes.sh`).
+lint-justfile:
+    bash tests/test_browser_deps_recipes.sh
 
 format: format-nim format-nix
 
@@ -426,28 +432,38 @@ editor-serve-all: editor-build build-backends
      echo "  launcher logs in /tmp/isonim-launcher-*.log"; \
      node tools/editor-server.mjs
 
+# Installs `tests/browser/node_modules` (Playwright) from the committed
+# `tests/browser/package-lock.json` with `npm ci`, for every recipe that runs
+# something from `tests/browser`. A checkout that already has the Playwright
+# runner (`node_modules/.bin/playwright`) is left as it is, so this costs
+# nothing after the first run; delete `tests/browser/node_modules` to
+# reinstall after the lock file changes. `just lint-justfile` checks that each
+# such recipe depends on it.
+browser-deps:
+    @test -x tests/browser/node_modules/.bin/playwright || (cd tests/browser && {{rq}} npm ci)
+
 # The conversation app's editor stories, mounted live over the stand-in
 # services. Needs only the editor bundle and its server (no launchers);
-# serves on port 8191. One-time setup: `cd tests/browser && npm ci`.
-test-browser-conversation: editor-build
+# serves on port 8191. `browser-deps` installs the Playwright runner.
+test-browser-conversation: browser-deps editor-build
     cd tests/browser && {{rq}} npx playwright test -c playwright.config.conversation.ts
 
 # The task app's editor stories, mounted live over the stand-in services.
 # Needs only the editor bundle and its server (no launchers); serves on
-# port 8192. One-time setup: `cd tests/browser && npm ci`.
-test-browser-task: editor-build
+# port 8192. `browser-deps` installs the Playwright runner.
+test-browser-task: browser-deps editor-build
     cd tests/browser && {{rq}} npx playwright test -c playwright.config.task.ts
 
 # The settings app's editor stories, mounted live over the stand-in
 # services. Needs only the editor bundle and its server (no launchers);
-# serves on port 8193. One-time setup: `cd tests/browser && npm ci`.
-test-browser-settings: editor-build
+# serves on port 8193. `browser-deps` installs the Playwright runner.
+test-browser-settings: browser-deps editor-build
     cd tests/browser && {{rq}} npx playwright test -c playwright.config.settings.ts
 
 # The editor-chrome showcase's stories, mounted live from their editor
 # states. Needs only the editor bundle and its server (no launchers);
-# serves on port 8194. One-time setup: `cd tests/browser && npm ci`.
-test-browser-chrome: editor-build
+# serves on port 8194. `browser-deps` installs the Playwright runner.
+test-browser-chrome: browser-deps editor-build
     cd tests/browser && {{rq}} npx playwright test -c playwright.config.chrome.ts
 
 # Screenshot all editor views at all sizes -> build/editor/screenshots/.
