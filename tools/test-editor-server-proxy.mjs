@@ -4,7 +4,7 @@
 //   1. A tiny WS-upgrade-capture server on an ephemeral port (the
 //      mock TUI launcher).
 //   2. `tools/editor-server.mjs` on a second ephemeral port, pointed
-//      at the mock launcher via `BRIDGE_PORTS=tui-term:<port>`.
+//      at the mock launcher via `ISONIM_BRIDGE_PORTS=tui-term=<port>`.
 //
 // Then issues HTTP/1.1 upgrade requests against the editor server
 // and asserts:
@@ -59,27 +59,17 @@ function startCaptureServer() {
 }
 
 function startEditorServer(staticRoot, port, captureLauncherPort) {
-  // Patch BRIDGE_PORTS by setting env-overrides — but editor-server
-  // reads them from a constant in the module today. The simplest
-  // robust shim: copy the module to a temp dir, replace the
-  // BRIDGE_PORTS literal so `tui-term` points to the capture port,
-  // then spawn the patched copy.
+  // Point the `tui-term` bridge at the capture server through the
+  // editor server's ISONIM_BRIDGE_PORTS override.
   const srcPath = join(__dirname, 'editor-server.mjs');
-  const fsMod = import('node:fs').then((m) => m);
-  return fsMod.then(async (fs) => {
-    const src = fs.readFileSync(srcPath, 'utf8');
-    const patched = src.replace(
-      /'tui-term': 8112/,
-      `'tui-term': ${captureLauncherPort}`,
-    );
-    const td = mkdtempSync(join(tmpdir(), 'editor-server-test-'));
-    const patchedPath = join(td, 'editor-server.mjs');
-    writeFileSync(patchedPath, patched, 'utf8');
-    const proc = spawn(process.execPath, [patchedPath], {
+  return (async () => {
+    const proc = spawn(process.execPath, [srcPath], {
       env: {
         ...process.env,
         PORT: String(port),
         EDITOR_STATIC_ROOT: staticRoot,
+        ISONIM_BRIDGE_PORT_OFFSET: '',
+        ISONIM_BRIDGE_PORTS: `tui-term=${captureLauncherPort}`,
       },
       stdio: ['ignore', 'pipe', 'pipe'],
     });
@@ -98,7 +88,7 @@ function startEditorServer(staticRoot, port, captureLauncherPort) {
       });
     });
     return proc;
-  });
+  })();
 }
 
 function makeUpgradeRequest(host, port, path) {

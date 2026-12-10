@@ -40,7 +40,7 @@ const DAEMON_PORT = Number.parseInt(
   10,
 );
 
-// Per-backend launcher port table — must match
+// Per-backend launcher port table — the defaults must match
 // `bridgePortForBackend` in src/isonim/editor/streaming_preview.nim.
 //
 // RS-M13: the TUI launcher moved to a separate transport (D/M/P via
@@ -49,7 +49,7 @@ const DAEMON_PORT = Number.parseInt(
 // one release cycle so the deprecated pixel TUI launcher (built via
 // `just build-backends-dev-pixel-tui`) is still proxied if someone
 // boots it; new traffic should target `tui-term`.
-const BRIDGE_PORTS = {
+const DEFAULT_BRIDGE_PORTS = {
   tui: 8102,
   'tui-term': 8112,
   gpui: 8103,
@@ -58,6 +58,64 @@ const BRIDGE_PORTS = {
   android: 8106,
   ios: 8107,
 };
+
+// A run that must not use the default ports (a test given its own port
+// range, a second editor on the same host) moves them:
+//
+//   ISONIM_BRIDGE_PORT_OFFSET=<n>  adds n to every default port;
+//   ISONIM_BRIDGE_PORTS=<backend>=<port>[,<backend>=<port>...]
+//                                  sets the named backends' ports, and wins
+//                                  over the offset for them.
+//
+// The launchers must listen on the same ports. A value that cannot be read
+// stops the server, so a typo never proxies to a port nobody chose.
+function bridgePortsFromEnv(env) {
+  const fail = (message) => {
+    console.error(`[editor-server] ${message}`);
+    process.exit(2);
+  };
+  const isPort = (n) => Number.isInteger(n) && n >= 1 && n <= 65535;
+  const ports = { ...DEFAULT_BRIDGE_PORTS };
+
+  const offsetText = (env.ISONIM_BRIDGE_PORT_OFFSET || '').trim();
+  if (offsetText !== '') {
+    const offset = /^-?\d+$/.test(offsetText) ? Number(offsetText) : NaN;
+    for (const backend of Object.keys(ports)) {
+      const port = ports[backend] + offset;
+      if (!isPort(port)) {
+        fail(
+          `ISONIM_BRIDGE_PORT_OFFSET=${offsetText}: not an offset that keeps ` +
+            `every bridge port (${backend} ${ports[backend]}) within 1-65535`,
+        );
+      }
+      ports[backend] = port;
+    }
+  }
+
+  const listText = (env.ISONIM_BRIDGE_PORTS || '').trim();
+  if (listText !== '') {
+    for (const entry of listText.split(',')) {
+      const match = entry.trim().match(/^([a-z-]+)=(\d+)$/);
+      const port = match ? Number(match[2]) : NaN;
+      if (!match || !isPort(port)) {
+        fail(
+          `ISONIM_BRIDGE_PORTS: "${entry.trim()}" is not <backend>=<port> ` +
+            `with a port in 1-65535`,
+        );
+      }
+      if (!Object.hasOwn(DEFAULT_BRIDGE_PORTS, match[1])) {
+        fail(
+          `ISONIM_BRIDGE_PORTS: unknown backend "${match[1]}" (known: ` +
+            `${Object.keys(DEFAULT_BRIDGE_PORTS).join(', ')})`,
+        );
+      }
+      ports[match[1]] = port;
+    }
+  }
+  return ports;
+}
+
+const BRIDGE_PORTS = bridgePortsFromEnv(process.env);
 
 const MIME = {
   '.html': 'text/html; charset=utf-8',
@@ -192,6 +250,7 @@ const server = createServer(async (req, res) => {
 
 server.on('upgrade', (req, clientSocket, head) => {
   // Path-based bridge routing: /bridge/tui -> 127.0.0.1:8102, etc.
+  // (the defaults; see BRIDGE_PORTS for the overrides).
   //
   // RS-M13 adds a parallel `/tui-bridge` route (the new D/M/P
   // terminal transport on port 8112). Same proxy mechanics — the path
