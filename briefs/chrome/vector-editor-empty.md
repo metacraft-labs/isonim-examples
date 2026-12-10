@@ -79,9 +79,16 @@ viewports `wide` and `laptop`: files
   vector editor surface.
 - A `[data-vector-editor-back="true"]` back button with
   `aria-label="Close vector editor"` on the left.
-- A title node reading `Vector Editor`.
-- Boolean op buttons in document order: `union`, `subtract`,
-  `intersect`, `exclude` — each with `data-vector-action="<op>"`.
+- A title node reading `Vector Editor`, followed by the open
+  symbol's name, `— Empty Glyph`, in a dimmer colour.
+- A `Toggle right sidebar` button (`aria-label="Toggle right
+  sidebar"`).
+- Boolean op buttons in document order, labelled `Union`, `Sub`,
+  `Inter`, `Excl`, with `data-vector-action` values
+  `boolean-unite`, `boolean-subtract`, `boolean-intersect` and
+  `boolean-exclude`.
+- On the right, a `100%` zoom readout and an accent `Export SVG`
+  button.
 - No Save button (saving is automatic); the toolbar carries
   `data-vector-source-stage` / `data-vector-pending-source-edits`.
 
@@ -121,24 +128,32 @@ viewports `wide` and `laptop`: files
 ### Layers panel (below canvas)
 
 - A `Layers` header (uppercase 10 px).
-- Three demo layer rows: `Circle`, `Rectangle`, `Line`, each with
-  `aria-label="Select vector layer <Name>"`. `extractSvgLayers`
-  falls back to these rows when the symbol's content holds no
-  shapes, which is the case for `Empty Glyph`.
-- The first layer is selected by default (accent tinted background).
+- No layer rows: the panel lists one row per shape the symbol draws,
+  and `Empty Glyph` draws none. No element carries
+  `aria-label="Select vector layer <Name>"`, and nothing is
+  selected.
+- In place of the rows, a muted note
+  (`[data-vector-layers-empty="true"]`) reading `No layers. This
+  symbol draws no shapes; draw one with a shape tool to add a
+  layer.`
 
 ### Properties panel (right column)
 
 - A 220 px-wide column with sections in this order:
   - **Transform** — five rows (X / Y / W / H / R) with monospaced
     values `0` / `0` / `64` / `64` / `0°`.
-  - **Fill** — transparent swatch + label `No fill`, because the
-    symbol has no shapes.
-  - **Stroke** — transparent swatch + label `No stroke`, then the
-    Width / Cap / Join rows. With no shape stating a stroke, the
-    stroke is SVG's initial paint, `none`
-    (https://www.w3.org/TR/SVG2/painting.html#StrokeProperty), not
-    the accent colour.
+  - **Fill** — transparent swatch + muted label `No fill`, because
+    the symbol has no shapes to fill. (A shape that states no fill
+    would instead read `#000000 (default)`, SVG's initial fill.)
+  - **Stroke** — transparent swatch + muted label `No stroke`. With
+    no shape drawn with a stroke, the stroke is SVG's initial paint,
+    `none` (https://www.w3.org/TR/SVG2/painting.html#StrokeProperty),
+    not the accent colour.
+  - Under Stroke, the **Width / Cap / Join** rows. A stroke that is
+    not drawn has no width, cap or join, so each row shows a dimmed
+    dash (`—`) in place of a value and carries
+    `aria-disabled="true"`, with the title `No stroke is drawn, so
+    it has no width, cap or join.`
   - **Accessibility** — Title + Description fields. They show the
     open symbol's name; the demo workspace supplies no content for
     `Empty Glyph`, so they read `Vector Symbol` and
