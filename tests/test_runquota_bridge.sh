@@ -253,9 +253,9 @@ fi
 # backends (one compile each; the chronos recipe's `nim check` probe passes
 # against the stub, so it compiles too: 4 commands) and `test-js`. The
 # `test-browser-*` recipes and `test-editor-visual-gates` also run
-# `editor-build` (`nim js` + `nix build`: 2), and the `test-browser-*` recipes
-# run `browser-deps` too: the staged `tests/browser` has no `node_modules`, so
-# its `npm ci` runs (1).
+# `editor-build` (`nim js` + `nix build`: 2), and the `test-browser-*` recipes,
+# the screenshot recipes and `test-editor-visual-gates` run `browser-deps` too:
+# the staged `tests/browser` has no `node_modules`, so its `npm ci` runs (1).
 cases=(
   "_matrix|orc release on|${n_tests}"
   "test-matrix||$((2 * n_tests + 4 + n_js))"
@@ -276,11 +276,11 @@ cases=(
   "test-browser-task||4"
   "test-browser-settings||4"
   "test-browser-chrome||4"
-  "editor-screenshot||1"
-  "editor-screenshot-view|shell|1"
-  "editor-screenshot-size|wide|1"
-  "editor-screenshot-gallery||4"
-  "test-editor-visual-gates||11"
+  "editor-screenshot||2"
+  "editor-screenshot-view|shell|2"
+  "editor-screenshot-size|wide|2"
+  "editor-screenshot-gallery||5"
+  "test-editor-visual-gates||12"
   "nix-build||1"
 )
 for c in "${cases[@]}"; do

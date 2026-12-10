@@ -39,6 +39,7 @@ import { promisify } from "util";
 import { createHash } from "crypto";
 import net from "net";
 import zlib from "zlib";
+import { loadPlaywright } from "./browser-playwright.mjs";
 
 const execAsync = promisify(exec);
 
@@ -2882,7 +2883,9 @@ async function main() {
   }
   mkdirSync(outDir, { recursive: true });
 
-  const { chromium } = await import("playwright");
+  // From tests/browser/node_modules (`just browser-deps`), not a root
+  // node_modules: see tools/browser-playwright.mjs.
+  const { chromium } = loadPlaywright();
   const browser = await chromium.launch({ headless: true });
 
   let count = 0;
