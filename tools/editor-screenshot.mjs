@@ -1049,8 +1049,11 @@ export const views = {
   // M-EVP-12: vector editor (empty / split / carousel variants)
   //
   // The vector editor is mounted by `vm.openVectorEditor(story)`. The
-  // editor's sidebar exposes the `Task Check Icon` vector-symbol
-  // story under Foundations → `Task App / Vector Symbols`.
+  // editor's sidebar exposes the seeded vector-symbol stories under
+  // Foundations → `Task App / Vector Symbols`. Each variant opens the
+  // symbol whose usage count selects it (`editor/stories.nim`):
+  // `Empty Glyph` (0 usages), `Task Filter Icon` (2, split) and
+  // `Task Check Icon` (6, carousel).
   // ------------------------------------------------------------------------
 
   "vector-editor-empty": {

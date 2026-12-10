@@ -4,7 +4,7 @@ schemaVersion: 1
 kind: chrome
 title: Vector Editor — empty target
 coversPreviews:
-  - storyRef: { group: "Task App / Vector Symbols", name: "Task Check Icon", kind: vectorsymbol, index: 0 }
+  - storyRef: { group: "Task App / Vector Symbols", name: "Empty Glyph", kind: vectorsymbol, index: 3 }
     backends: [web]
 captureViewports:
   - { width: 1920, height: 1080, label: "wide" }
@@ -19,8 +19,11 @@ relatedBriefs: [chrome.vector-editor-with-symbol, chrome.vector-editor-carousel]
 ## What You're Reviewing
 
 The IsoNim Vector Editor mounted with **no usage context** — i.e.
-`vm.vectorEditorTarget` is set to a symbol that has zero usages
-across the workspace. In this state the M-EVP-8 usage-context
+`vm.vectorEditorTarget` is set to `Empty Glyph`, the seeded vector
+symbol that no story lists in `usesVectorSymbols`, so it has zero
+usages across the workspace. (`Task Check Icon` has six usages and
+drives `vector-editor-carousel.md`; `Task Filter Icon` has two and
+drives `vector-editor-with-symbol.md`.) In this state the M-EVP-8 usage-context
 companion panel is **hidden**; the canvas, tool palette, properties
 panel, and layers panel fill the centre column.
 
@@ -33,10 +36,12 @@ The screenshot tool drives the editor to this state by:
 1. Opening the editor.
 2. Expanding the Foundations section.
 3. Expanding the `Task App / Vector Symbols` group.
-4. Selecting the `Task Check Icon` story.
-5. Asserting the active view is `evVectorEditor` AND
-   `vm.vectorEditorUsages.val.len == 0` (or driving an explicit
-   empty-target case via the test-mode hook).
+4. Clicking the inline Edit affordance of the `Empty Glyph` row
+   (`aria-label="Edit vector symbol Empty Glyph"`), which calls
+   `vm.openVectorEditor(story)`.
+5. Waiting for `[data-vector-editor="true"]` to be visible. The
+   active view is then `evVectorEditor` and
+   `vm.vectorEditorUsages.val.len == 0`.
 
 Captured by `editor-screenshot.mjs` view `vector-editor-empty` at
 viewports `wide` and `laptop`: files
@@ -83,9 +88,9 @@ viewports `wide` and `laptop`: files
 ### Tool palette (left column)
 
 - A vertical column of tool buttons with `aria-label="Select <Tool>
-  vector tool"`. At minimum the palette exposes: Select, Move, Pen,
-  Rectangle, Ellipse, Line, Text (or the canonical
-  `vectorTools()` set).
+  vector tool"`, in the `vectorTools()` order: Select, Pen,
+  Pencil, Rectangle, Ellipse, Polygon, Star, Line, Text,
+  Path Edit.
 - The Select tool is active by default — its button carries the
   accent background.
 - Below the tools: a "Toggle vector grid" toggle (`aria-label=
@@ -98,30 +103,46 @@ viewports `wide` and `laptop`: files
 - A `[data-vector-adapter="fabric"]` host element of size
   720 × 420 px centred on the grid.
 - Rulers along the top (20 px) and left (20 px).
-- A row of 20 named action buttons above the canvas with
-  `data-vector-action` ∈ `{ import-sample, zoom-in, zoom-out,
-  pan-right, set-fill, set-stroke, duplicate, delete, group,
-  ungroup, transform-selection, move-segment, path-insert,
-  path-delete-node, path-convert-smooth, path-handle-drag,
-  path-nudge-right, path-undo, path-redo, export }`.
+- An artboard caption above the canvas reading
+  `Artboard · 64 × 64 px · SVG Symbol`.
+- A `[data-vector-action-row="true"]` row of 20 named action
+  buttons above the canvas, in five clusters
+  (`data-vector-action-cluster` 0–4) divided by hairlines:
+  View `{ import-sample, zoom-in, zoom-out, pan-right }`,
+  Fill+Stroke `{ set-fill, set-stroke }`,
+  Object `{ duplicate, delete, group, ungroup, transform-selection }`,
+  Path `{ move-segment, path-insert, path-delete-node,
+  path-convert-smooth, path-handle-drag, path-nudge-right }`,
+  History+Export `{ path-undo, path-redo, export }`. The clusters
+  wrap within the column, so every action stays on screen.
+- The artboard itself is empty: the symbol has no shapes, so
+  nothing is drawn on it.
 
 ### Layers panel (below canvas)
 
 - A `Layers` header (uppercase 10 px).
 - Three demo layer rows: `Circle`, `Rectangle`, `Line`, each with
-  `aria-label="Select vector layer <Name>"`.
+  `aria-label="Select vector layer <Name>"`. `extractSvgLayers`
+  falls back to these rows when the symbol's content holds no
+  shapes, which is the case for `Empty Glyph`.
 - The first layer is selected by default (accent tinted background).
 
 ### Properties panel (right column)
 
 - A 220 px-wide column with sections in this order:
   - **Transform** — five rows (X / Y / W / H / R) with monospaced
-    values.
-  - **Fill** — colour swatch + label `No fill`.
-  - **Stroke** — accent-coloured swatch + width / cap / join rows.
-  - **Accessibility** — Title + Description text fields with
-    italic placeholder text (`Check icon` / `Indicates
-    completion`).
+    values `0` / `0` / `64` / `64` / `0°`.
+  - **Fill** — transparent swatch + label `No fill`, because the
+    symbol has no shapes.
+  - **Stroke** — transparent swatch + label `No stroke`, then the
+    Width / Cap / Join rows. With no shape stating a stroke, the
+    stroke is SVG's initial paint, `none`
+    (https://www.w3.org/TR/SVG2/painting.html#StrokeProperty), not
+    the accent colour.
+  - **Accessibility** — Title + Description fields. They show the
+    open symbol's name; the demo workspace supplies no content for
+    `Empty Glyph`, so they read `Vector Symbol` and
+    `Vector Symbol brand mark`.
 
 ### Usage-context panel (right of canvas)
 
