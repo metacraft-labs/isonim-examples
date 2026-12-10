@@ -50,6 +50,8 @@ when defined(macosx) or defined(linux):
 
   import isonim_render_serve
 
+  import editor/backends/adb_process
+
   import ./helpers/ws_handshake
 
   const
@@ -59,24 +61,10 @@ when defined(macosx) or defined(linux):
 
   # -------------------------------------------------------------------------
   # adb device-presence preflight (hard fail, NO skip — see header).
+  # `adbDeviceCount` comes from editor/backends/adb_process: a probe that
+  # reads `adb devices` through a std/osproc pipe hangs when it starts the
+  # adb server.
   # -------------------------------------------------------------------------
-
-  proc adbDeviceCount(): int =
-    ## Return the number of Android devices in `device`-state
-    ## reported by `adb devices`. Returns 0 if adb is missing on
-    ## PATH or fails to list.
-    try:
-      let (output, code) = execCmdEx("adb devices")
-      if code != 0:
-        return 0
-      var devices = 0
-      for line in output.splitLines:
-        let parts = line.split()
-        if parts.len >= 2 and parts[1] == "device":
-          inc devices
-      devices
-    except CatchableError:
-      0
 
   # -------------------------------------------------------------------------
   # WS client — hand-rolled, real RFC 6455 framing (mirror of

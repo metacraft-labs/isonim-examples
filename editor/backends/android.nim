@@ -22,11 +22,12 @@
 ## available on both POSIX host toolchains.
 
 when defined(macosx) or defined(linux):
-  import std/[json, osproc, streams, strutils]
+  import std/json
 
   import isonim_render_serve
   import isonim_render_serve/adapters/android_adapter
 
+  import editor/backends/adb_process
   import editor/backends/common
 
   when defined(mockJni):
@@ -44,7 +45,6 @@ when defined(macosx) or defined(linux):
   const
     DefaultWidth = 800
     DefaultHeight = 600
-    AdbBin = "adb"
 
   type
     AdbScreencapFrameSource* = ref object
@@ -56,22 +56,6 @@ when defined(macosx) or defined(linux):
                                    deviceSerial = ""): AdbScreencapFrameSource =
     AdbScreencapFrameSource(width: width, height: height,
                             deviceSerial: deviceSerial)
-
-  proc runAdb(args: openArray[string]; stdoutBin = true): tuple[output: string, code: int] =
-    var argv = newSeq[string]()
-    for a in args: argv.add(a)
-    let p = startProcess(AdbBin, args = argv,
-                         options = {poUsePath, poStdErrToStdOut})
-    defer: p.close()
-    let s = p.outputStream()
-    var buf = newStringOfCap(8 * 1024 * 1024)
-    var chunk = newString(64 * 1024)
-    while true:
-      let n = s.readData(addr chunk[0], chunk.len)
-      if n <= 0: break
-      buf.add(chunk[0 ..< n])
-    discard p.waitForExit()
-    (buf, p.peekExitCode())
 
   proc parseLEUInt32(s: string; offset: int): uint32 =
     uint32(s[offset].byte) or
@@ -86,7 +70,7 @@ when defined(macosx) or defined(linux):
       args.add src.deviceSerial
     args.add "exec-out"
     args.add "screencap"
-    let (raw, code) = runAdb(args, stdoutBin = true)
+    let (raw, code) = runAdb(args)
     if code != 0 or raw.len < 12:
       raise newException(IOError,
         "screencap failed: `adb exec-out screencap` (exit=" & $code &
@@ -158,7 +142,7 @@ when defined(macosx) or defined(linux):
     # fresh process that picks up the new `--es demo` extra at onCreate.
     let (stopOutput, stopCode) = runAdb(@[
       "shell", "am", "force-stop", pkg,
-    ], stdoutBin = false)
+    ])
     if stopCode != 0:
       echo "Warning: `adb shell am force-stop` exited ", stopCode, " — output:"
       echo stopOutput
@@ -166,7 +150,7 @@ when defined(macosx) or defined(linux):
       "shell", "am", "start",
       "-n", pkg & "/" & activity,
       "--es", "demo", demo,
-    ], stdoutBin = false)
+    ])
     if code != 0:
       echo "Warning: `adb shell am start` exited ", code, " — output:"
       echo output

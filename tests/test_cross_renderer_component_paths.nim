@@ -38,6 +38,10 @@ import std/[asyncdispatch, asyncnet, json, nativesockets, net,
 
 import isonim_render_serve
 
+# `adbDeviceCount`: a probe that reads `adb devices` through a std/osproc
+# pipe hangs when it starts the adb server (see adb_process.nim).
+import editor/backends/adb_process
+
 import ./helpers/ws_handshake
 import isonim_tui_serve/packet as tui_packet
 
@@ -410,22 +414,6 @@ proc vectorSymbolPairSet(m: GenericManifest): HashSet[string] =
 # ---------------------------------------------------------------------------
 # Suite
 # ---------------------------------------------------------------------------
-
-proc adbDeviceCount(): int =
-  ## Return the number of Android devices in `device`-state reported
-  ## by `adb devices`. Returns 0 if adb is missing on PATH or fails.
-  try:
-    let (output, code) = execCmdEx("adb devices")
-    if code != 0:
-      return 0
-    var devices = 0
-    for line in output.splitLines:
-      let parts = line.split()
-      if parts.len >= 2 and parts[1] == "device":
-        inc devices
-    devices
-  except CatchableError:
-    0
 
 suite "launcher element-tree cross-renderer parity":
 
