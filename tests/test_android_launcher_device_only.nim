@@ -37,21 +37,18 @@
 ## side (the demo trees themselves) is verified by RS-M6's
 ## `AdapterCaptureTest.kt` and EX-M22's `SettingsAppScenarioTest.kt`.
 
-import std/[osproc, strutils, unittest]
+import std/[unittest]
 
 when defined(macosx) or defined(linux):
   import editor/backends/android as android_launcher
 
+  import ./helpers/adb_devices
+
   proc adbDevicePresent(): bool =
-    let (output, code) = execCmdEx("adb devices")
-    if code != 0:
-      return false
-    var devices = 0
-    for line in output.splitLines:
-      let parts = line.split()
-      if parts.len >= 2 and parts[1] == "device":
-        inc devices
-    devices >= 1
+    ## Whether `adb devices` lists a device in the `device` state. Through
+    ## `helpers/adb_devices`, so an adb server this test starts holds none
+    ## of its pipes.
+    adbDeviceCount() >= 1
 
   proc pixelVariance(pixels: seq[byte]): float =
     ## Sum of absolute deviations from the per-channel mean across the
