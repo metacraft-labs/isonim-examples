@@ -228,8 +228,10 @@ lint-markdown:
     fi
 
 # The recipe graph as `just` parses it: every recipe that runs something from
-# `tests/browser` must depend on `browser-deps`, which installs its
-# `node_modules` (`tests/test_browser_deps_recipes.sh`).
+# `tests/browser`, or a script under `tools/` that loads Playwright, must
+# depend on `browser-deps`, which installs its `node_modules`, and those
+# scripts must load Playwright from there
+# (`tests/test_browser_deps_recipes.sh`).
 lint-justfile:
     bash tests/test_browser_deps_recipes.sh
 
@@ -434,11 +436,12 @@ editor-serve-all: editor-build build-backends
 
 # Installs `tests/browser/node_modules` (Playwright) from the committed
 # `tests/browser/package-lock.json` with `npm ci`, for every recipe that runs
-# something from `tests/browser`. A checkout that already has the Playwright
-# runner (`node_modules/.bin/playwright`) is left as it is, so this costs
-# nothing after the first run; delete `tests/browser/node_modules` to
-# reinstall after the lock file changes. `just lint-justfile` checks that each
-# such recipe depends on it.
+# something from `tests/browser` and for the screenshot recipes, whose tool
+# loads Playwright from there (`tools/browser-playwright.mjs`). A checkout
+# that already has the Playwright runner (`node_modules/.bin/playwright`) is
+# left as it is, so this costs nothing after the first run; delete
+# `tests/browser/node_modules` to reinstall after the lock file changes.
+# `just lint-justfile` checks that each such recipe depends on it.
 browser-deps:
     @test -x tests/browser/node_modules/.bin/playwright || (cd tests/browser && {{rq}} npm ci)
 
@@ -467,15 +470,16 @@ test-browser-chrome: browser-deps editor-build
     cd tests/browser && {{rq}} npx playwright test -c playwright.config.chrome.ts
 
 # Screenshot all editor views at all sizes -> build/editor/screenshots/.
-editor-screenshot:
+# The screenshot recipes load Playwright from the install `browser-deps` makes.
+editor-screenshot: browser-deps
     {{rq}} node tools/editor-screenshot.mjs
 
 # Screenshot a specific view (shell, sidebar-only, ...).
-editor-screenshot-view view:
+editor-screenshot-view view: browser-deps
     {{rq}} node tools/editor-screenshot.mjs --view {{view}}
 
 # Screenshot at a specific size (wide, laptop, ...).
-editor-screenshot-size size:
+editor-screenshot-size size: browser-deps
     {{rq}} node tools/editor-screenshot.mjs --size {{size}}
 
 # CHRM-M6: screenshot the gallery views (requires the isonim
@@ -483,7 +487,7 @@ editor-screenshot-size size:
 # tool's --view flag is single-valued; iterate per view so the daemon
 # is booted (and torn down) once per invocation against an isolated
 # ephemeral PG cluster.
-editor-screenshot-gallery *FLAGS:
+editor-screenshot-gallery *FLAGS: browser-deps
     @for view in gallery-empty-state gallery-grid gallery-full-tab gallery-compare; do \
       echo "[editor-screenshot-gallery] $view"; \
       {{rq}} direnv exec ~/metacraft/isonim node tools/editor-screenshot.mjs \
@@ -506,6 +510,8 @@ editor-screenshot-gallery *FLAGS:
 #   - `just build-backends-macos`     (Cocoa launcher; macOS only)
 #   - `just editor-build`             (the JS bundle the screenshot
 #                                      tool serves on port 8091)
+#   - `just browser-deps`             (Playwright; a dependency, so
+#                                      the recipe installs it)
 #
 # Output: `screenshots/<screen>-<viewport>.png` at the repo root.
 # Viewports: shell-* captures wide / laptop / narrow; the other
@@ -519,7 +525,7 @@ editor-screenshot-gallery *FLAGS:
 # pre-existing legacy views (e.g. `story-selected-tui`) do not block
 # the gate — they remain reachable through the standalone
 # `editor-screenshot` recipe.
-test-editor-visual-gates: editor-build
+test-editor-visual-gates: browser-deps editor-build
     @rm -rf screenshots
     @mkdir -p screenshots
     @for view in shell story-selected sidebar-quick-nav \
