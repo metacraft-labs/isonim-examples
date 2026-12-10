@@ -187,6 +187,17 @@ the left-edge strip exposes the Web / TUI / GPUI / Freya / Cocoa / Android
 backends (Cocoa and Android surface as unavailable on Linux), and the
 right-edge strip exposes the View / Comment / Edit mode toggle.
 
+The editor server (`tools/editor-server.mjs`) proxies `/bridge/<backend>`
+and `/tui-bridge` to each launcher on 127.0.0.1, by default on the
+launchers' own ports (`tui-term` 8112, `gpui` 8103, `freya` 8104, `cocoa`
+8105, `android` 8106, `ios` 8107, and 8102 for the old pixel TUI). A run
+that must not use them, such as a test given its own port range or a second
+editor on the same host, moves them with `ISONIM_BRIDGE_PORT_OFFSET=<n>`
+(every default plus `n`) or `ISONIM_BRIDGE_PORTS=gpui=18103,tui-term=18112`
+(the named backends, over the offset). A value it cannot read stops the
+server. `node tools/test-editor-server-bridge-ports.mjs` and
+`node tools/test-editor-server-proxy.mjs` test the proxy.
+
 Per-backend dispatch convention: one launcher per Linux backend
 (`build/backends/isonim-examples-{web,tui,gpui,freya}`). Each
 launcher constructs the real demo Layer-4 composition for its
