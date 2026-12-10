@@ -85,6 +85,17 @@ proc sendInputPacket(sock: AsyncSocket; ipkt: InputPacket) {.async.} =
 # Binary resolution
 # ---------------------------------------------------------------------------
 
+proc buildRecipeFor(binSuffix: string): string =
+  ## The Justfile recipe that builds `isonim-examples-<binSuffix>`. The
+  ## deprecated pixel TUI launcher left `build-backends` in RS-M13, and the
+  ## Android launcher has always had its own recipe.
+  case binSuffix
+  of "tui": "build-backends-dev-pixel-tui"
+  of "android": "build-backends-android"
+  of "cocoa": "build-backends-macos"
+  of "ios": "build-backends-ios"
+  else: "build-backends"
+
 proc resolveLauncherBinary(envVar, binSuffix: string): string =
   let envPath = getEnv(envVar)
   if envPath.len > 0:
@@ -96,8 +107,8 @@ proc resolveLauncherBinary(envVar, binSuffix: string): string =
   if fileExists(local): return local
   raise newException(IOError,
     "isonim-examples-" & binSuffix & " binary not found at " & local & "\n" &
-    "Run `just build-backends` in isonim-examples first, or set " &
-    "$" & envVar & " to a built binary.")
+    "Run `just " & buildRecipeFor(binSuffix) & "` in isonim-examples " &
+    "first, or set $" & envVar & " to a built binary.")
 
 proc pickPort(): int =
   let s = newSocket()
@@ -160,7 +171,7 @@ proc pathSet(m: ElementTreeManifest): HashSet[string] =
 
 const
   StoryAllCompleted = "Task App / Pages / Completed"
-  StoryInbox = "Task App / Pages / Inbox"
+  StoryTwoActive = "Task App / TaskList / Two Active"
 
 proc escapeJsonStr(s: string): string =
   ## Build a JSON-quoted string literal via std/json so the on-wire
@@ -248,7 +259,13 @@ suite "story-driven launcher dispatch (end-to-end)":
       when defined(macosx):
         launchers.add launch("cocoa", "ISONIM_EXAMPLES_COCOA_BIN")
 
-      let storyIds = @[StoryAllCompleted, StoryInbox]
+      # A launcher re-emits the manifest only when an element's id, kind or
+      # bounds changes, so each story must give a different element tree
+      # from the one before it. Every launcher boots on the Inbox page,
+      # whose three rows the Completed page keeps (only their completion
+      # differs, which no element's id, kind or bounds reflects); Two
+      # Active shows two rows, so Completed after it adds one.
+      let storyIds = @[StoryTwoActive, StoryAllCompleted]
 
       var byLauncherSets: seq[seq[HashSet[string]]] = @[]
       for l in launchers:

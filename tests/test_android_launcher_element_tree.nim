@@ -50,33 +50,28 @@ when defined(macosx) or defined(linux):
 
   import isonim_render_serve
 
+  import ./helpers/adb_devices
   import ./helpers/ws_handshake
 
   const
     ManifestDeadlineMs = 1500
     StateChangeDeadlineMs = 1500
+    StateChangeSessionS = 30.0
+      ## How long the state-change test waits in all, from connecting:
+      ## for the manifest and the first frames, then for the manifest the
+      ## change re-emits (`StateChangeDeadlineMs` after the change). The
+      ## first frame is a full raw frame of the whole surface: with the test
+      ## and its launcher pinned to one busy CPU it has been measured
+      ## arriving 16 s after the manifest, and `just test` runs eight tests
+      ## and their launchers at once.
+      ## With a 6 s window the debug builds of the GPUI and Freya tests
+      ## failed in two `just test` runs in a row, and passed in the next
+      ## with this one.
     IdleFrameCount = 10
 
-  # -------------------------------------------------------------------------
-  # adb device-presence preflight (hard fail, NO skip — see header).
-  # -------------------------------------------------------------------------
-
-  proc adbDeviceCount(): int =
-    ## Return the number of Android devices in `device`-state
-    ## reported by `adb devices`. Returns 0 if adb is missing on
-    ## PATH or fails to list.
-    try:
-      let (output, code) = execCmdEx("adb devices")
-      if code != 0:
-        return 0
-      var devices = 0
-      for line in output.splitLines:
-        let parts = line.split()
-        if parts.len >= 2 and parts[1] == "device":
-          inc devices
-      devices
-    except CatchableError:
-      0
+  # adb device-presence preflight (hard fail, NO skip — see header):
+  # `adbDeviceCount` from `helpers/adb_devices`, which runs `adb` so that an
+  # adb server it starts holds none of this test's pipes.
 
   # -------------------------------------------------------------------------
   # WS client — hand-rolled, real RFC 6455 framing (mirror of
@@ -238,9 +233,9 @@ when defined(macosx) or defined(linux):
                   "elementTree"].getBool == true,
                   "Android launcher must advertise capabilities.elementTree=true"
                 helloSeen = true
-          of 'F':
+          of 'F', 'W', 'V':
             doAssert false,
-              "F packet arrived before the first element-tree manifest"
+              "frame packet arrived before the first element-tree manifest"
           else: discard
         sock.close()
         raise newException(IOError, "no manifest arrived within deadline")
@@ -292,7 +287,7 @@ when defined(macosx) or defined(linux):
                 inc manifestsBeforeFirstFrame
               else:
                 inc manifestsAfterFirstFrame
-          of 'F':
+          of 'F', 'W', 'V':
             inc framesObserved
           else: discard
         sock.close()
@@ -322,7 +317,7 @@ when defined(macosx) or defined(linux):
         var phase: int = 0
         let postDeadline = StateChangeDeadlineMs.float / 1000.0
         var changeAt = 0.0
-        while (epochTime() - start) < 6.0:
+        while (epochTime() - start) < StateChangeSessionS:
           let payload = await recvOnePacket(sock, dec)
           if payload.len == 0: continue
           case payload[0]
@@ -335,7 +330,7 @@ when defined(macosx) or defined(linux):
                 inc manifestsAfter
                 if epochTime() - changeAt < postDeadline:
                   break
-          of 'F':
+          of 'F', 'W', 'V':
             inc framesObserved
             if not changeSent and manifestsBefore >= 1 and framesObserved >= 2:
               await sendInputPacket(sock, resizePkt)
@@ -345,6 +340,15 @@ when defined(macosx) or defined(linux):
           else: discard
           if changeSent and (epochTime() - changeAt) > postDeadline + 1.0:
             break
+        if manifestsAfter == 0:
+          # Say where the wait ended, so a failure on a loaded host shows
+          # whether the change was ever sent and how long the stream took.
+          echo "state change: no manifest after the change; ",
+            formatFloat(epochTime() - start, ffDecimal, 3), " s after ",
+            "connecting, ", framesObserved, " frame(s) received, change ",
+            (if changeSent: "sent " & formatFloat(changeAt - start,
+                                                  ffDecimal, 3) & " s in"
+             else: "never sent")
         sock.close()
         return (seenBefore: manifestsBefore, seenAfter: manifestsAfter)
       let r = waitFor flow()

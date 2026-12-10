@@ -37,6 +37,17 @@ import ./helpers/ws_handshake
 const
   ManifestDeadlineMs = 1500
   StateChangeDeadlineMs = 1500
+  StateChangeSessionS = 30.0
+    ## How long the state-change test waits in all, from connecting:
+    ## for the manifest and the first frames, then for the manifest the
+    ## change re-emits (`StateChangeDeadlineMs` after the change). The
+    ## first frame is a full raw frame of the whole surface: with the test
+    ## and its launcher pinned to one busy CPU it has been measured
+    ## arriving 16 s after the manifest, and `just test` runs eight tests
+    ## and their launchers at once.
+    ## With a 6 s window the debug builds of the GPUI and Freya tests
+    ## failed in two `just test` runs in a row, and passed in the next
+    ## with this one.
   IdleFrameCount = 10
 
 # ---------------------------------------------------------------------------
@@ -187,9 +198,9 @@ suite "GPUI launcher element-tree":
                   "elementTree"].getBool == true,
                   "GPUI launcher must advertise capabilities.elementTree=true"
                 helloSeen = true
-          of 'F':
+          of 'F', 'W', 'V':
             doAssert false,
-              "F packet arrived before the first element-tree manifest"
+              "frame packet arrived before the first element-tree manifest"
           else: discard
         sock.close()
         raise newException(IOError, "no manifest arrived within deadline")
@@ -243,7 +254,7 @@ suite "GPUI launcher element-tree":
                 inc manifestsBeforeFirstFrame
               else:
                 inc manifestsAfterFirstFrame
-          of 'F':
+          of 'F', 'W', 'V':
             inc framesObserved
           else: discard
         sock.close()
@@ -280,7 +291,7 @@ suite "GPUI launcher element-tree":
         var phase: int = 0
         let postDeadline = StateChangeDeadlineMs.float / 1000.0
         var changeAt = 0.0
-        while (epochTime() - start) < 6.0:
+        while (epochTime() - start) < StateChangeSessionS:
           let payload = await recvOnePacket(sock, dec)
           if payload.len == 0: continue
           case payload[0]
@@ -293,7 +304,7 @@ suite "GPUI launcher element-tree":
                 inc manifestsAfter
                 if epochTime() - changeAt < postDeadline:
                   break
-          of 'F':
+          of 'F', 'W', 'V':
             inc framesObserved
             if not changeSent and manifestsBefore >= 1 and framesObserved >= 2:
               await sendInputPacket(sock, resizePkt)
@@ -303,6 +314,15 @@ suite "GPUI launcher element-tree":
           else: discard
           if changeSent and (epochTime() - changeAt) > postDeadline + 1.0:
             break
+        if manifestsAfter == 0:
+          # Say where the wait ended, so a failure on a loaded host shows
+          # whether the change was ever sent and how long the stream took.
+          echo "state change: no manifest after the change; ",
+            formatFloat(epochTime() - start, ffDecimal, 3), " s after ",
+            "connecting, ", framesObserved, " frame(s) received, change ",
+            (if changeSent: "sent " & formatFloat(changeAt - start,
+                                                  ffDecimal, 3) & " s in"
+             else: "never sent")
         sock.close()
         return (seenBefore: manifestsBefore, seenAfter: manifestsAfter)
       let r = waitFor flow()
