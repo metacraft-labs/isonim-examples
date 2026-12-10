@@ -110,6 +110,20 @@ exception: a lease would be held for as long as it serves. Keep
 the prefix on any heavy command you add: `just test-runquota-bridge` fails
 when a bridged recipe loses it.
 
+Some tests run against artifacts that `just test` does not build, so build
+them first on a fresh checkout:
+
+- The launcher tests start the binaries in `build/backends/`:
+  `just build-backends`, plus `just build-backends-dev-pixel-tui` for the
+  deprecated pixel TUI launcher and `just build-backends-android` for the
+  Android launcher.
+- The GPUI and Freya tests load the renderers' Rust shims, built in the
+  sibling checkouts with `just rust-build` (`../isonim-gpui`,
+  `../isonim-freya`). A test binary finds the GPUI shim at the path it was
+  compiled against, so build the shim before the tests.
+- The Android launcher tests need a device or emulator that `adb devices`
+  lists in the `device` state. Without one they fail rather than skip.
+
 The matrix recipes (`test-arc`, `test-orc`, `test-refc`,
 `test-threads-off`) exercise the mm x mode x threads grid over every
 top-level `tests/test_*.nim`.

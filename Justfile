@@ -263,12 +263,24 @@ clean:
 # demo binaries built natively from this repo. The bundle is served on
 # port 8091 (8090 is the upstream wanderlust editor in `isonim`).
 
+# isonim-tui's tree-sitter grammar archive,
+# `../isonim-tui/build/grammars/libisonim_tui_grammars.a`, which isonim-tui's
+# `treesitter_ffi.nim` hands the linker of every binary that links
+# `isonim_tui` (the TUI launchers here). isonim-tui's own `grammars` recipe
+# builds it once per checkout and leaves an up-to-date archive alone, so a
+# recipe that depends on this costs nothing after the first run. The
+# Reprobuild graph (`just build`, `just test`) builds the same archive through
+# isonim-tui's typed edges; only the recipes that run `nim c` on a launcher
+# themselves need this one.
+tui-grammars:
+    just --justfile ../isonim-tui/Justfile --working-directory ../isonim-tui grammars
+
 # Build per-backend demo binaries. RS-M13: the default fan-out is now
 # `tui_term` (D/M/P xterm.js transport on port 8112) + web + gpui +
 # freya. The legacy pixel TUI launcher (`tui.nim`) is deprecated and
 # only built under `build-backends-dev-pixel-tui` for one release
 # cycle of legacy support.
-build-backends:
+build-backends: tui-grammars
     @mkdir -p build/backends
     @echo "[build-backends] isonim-examples-tui-term"
     {{rq}} nim c {{nim-flags}} {{src-paths}} --mm:orc -d:release --threads:on \
@@ -306,7 +318,7 @@ build-backends:
 # producible for one release cycle so consumers of the older bridge
 # port (8102) have a migration window. The `tui_adapter.nim` source
 # carries a `{.deprecated.}` pragma — `nim c` warns on every build.
-build-backends-dev-pixel-tui:
+build-backends-dev-pixel-tui: tui-grammars
     @mkdir -p build/backends
     @echo "[build-backends-dev-pixel-tui] isonim-examples-tui (deprecated)"
     {{rq}} nim c {{nim-flags}} {{src-paths}} --mm:orc -d:release --threads:on \
