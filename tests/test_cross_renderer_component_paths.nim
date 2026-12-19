@@ -34,9 +34,10 @@
 ## to the launcher, NOT a test fixture.
 
 import std/[asyncdispatch, asyncnet, json, nativesockets, net,
-            os, osproc, random, sets, strutils, times, unittest]
+            os, osproc, random, sets, strutils, tempfiles, times, unittest]
 
 import isonim_render_serve
+from isonim_tui_serve import launchTokenProtocolHeader, LaunchTokenBytes
 
 import ./helpers/adb_devices
 import ./helpers/ws_handshake
@@ -55,10 +56,13 @@ proc recvSome(fd: AsyncFD; size: int): Future[string] {.async.} =
   buf.setLen(n)
   result = buf
 
-proc connectWs(port: int): Future[AsyncSocket] {.async.} =
+proc connectWs(port: int; token = ""): Future[AsyncSocket] {.async.} =
+  ## `token`: the tui-term launcher's launch token, offered as its
+  ## subprotocol; the F/M/I launchers take none.
   let sock = newAsyncSocket()
   await sock.connect("127.0.0.1", Port(port))
-  await handshake(sock, "127.0.0.1", port)
+  await handshake(sock, "127.0.0.1", port,
+                  if token.len > 0: launchTokenProtocolHeader(token) else: "")
   result = sock
 
 type DecState = ref object
@@ -169,11 +173,33 @@ type
     process: Process
     port: int
     name: string
+    dir: string
+      ## The tui-term launcher's token file lives here; removed by `stop`.
+    token: string
+      ## The tui-term launcher's launch token; empty for the others.
+
+proc isTuiTerm(name: string): bool =
+  name == "tui-term"
+
+proc readTokenFile(path: string; deadlineMs: int): string =
+  ## The token, once the file holds all of it.
+  let deadline = epochTime() + (deadlineMs.float / 1000.0)
+  while epochTime() < deadline:
+    if fileExists(path):
+      let text = readFile(path)
+      if text.len == 2 * LaunchTokenBytes + 1 and text.endsWith("\n"):
+        return text.strip()
+    sleep(10)
+  raise newException(IOError, "no launch token in " & path)
 
 proc launch(name, envVar: string): Launcher =
   let bin = resolveLauncherBinary(envVar, name)
   let port = pickPort()
-  let args = @["--demo=tasks", "--port", $port, "--fps", "60"]
+  var args = @["--demo=tasks", "--port", $port, "--fps", "60"]
+  var dir = ""
+  if isTuiTerm(name):
+    dir = createTempDir("cross-renderer-", "")
+    args.add ["--token-file", dir / "launch.token"]
   let p = startProcess(bin, args = args,
                        options = {poStdErrToStdOut, poUsePath})
   if not waitForListen(port, deadlineMs = 4000):
@@ -182,12 +208,16 @@ proc launch(name, envVar: string): Launcher =
     raise newException(IOError,
       "launcher " & bin & " did not bind to 127.0.0.1:" & $port &
       " within 4s")
-  Launcher(process: p, port: port, name: name)
+  result = Launcher(process: p, port: port, name: name, dir: dir)
+  if isTuiTerm(name):
+    result.token = readTokenFile(dir / "launch.token", deadlineMs = 4000)
 
 proc stop(l: Launcher) =
   if l.process != nil and l.process.running:
     l.process.terminate()
     discard l.process.waitForExit(timeout = 2000)
+  if l.dir.len > 0:
+    removeDir(l.dir)
 
 type
   GenericBounds = object
@@ -202,9 +232,6 @@ type
                               ## (pixels for F/M/I, cells for D/M/P).
     boundsUnit: string        ## "pixels" or "cells".
     elements: seq[GenericEntry]
-
-proc isTuiTerm(name: string): bool =
-  name == "tui-term"
 
 proc toGeneric(m: ElementTreeManifest): GenericManifest =
   result = GenericManifest(
@@ -253,7 +280,7 @@ proc decodeDmpMetaBody(payload: string): string =
 
 proc fetchFirstManifestFmi(l: Launcher): GenericManifest =
   proc flow(): Future[GenericManifest] {.async.} =
-    let sock = await connectWs(l.port)
+    let sock = await connectWs(l.port, l.token)
     let dec = newDecState()
     let start = epochTime()
     while epochTime() - start < (ManifestDeadlineMs.float / 1000.0):
@@ -276,7 +303,7 @@ proc fetchFirstManifestFmi(l: Launcher): GenericManifest =
 
 proc fetchFirstManifestDmp(l: Launcher): GenericManifest =
   proc flow(): Future[GenericManifest] {.async.} =
-    let sock = await connectWs(l.port)
+    let sock = await connectWs(l.port, l.token)
     let dec = newDecState()
     let start = epochTime()
     while epochTime() - start < (ManifestDeadlineMs.float / 1000.0):
@@ -337,7 +364,7 @@ proc sendDmpSelectStory(sock: AsyncSocket; body: string) {.async.} =
 proc fetchManifestAfterSelectStoryFmi(l: Launcher;
                                        storyId: string): GenericManifest =
   proc flow(): Future[GenericManifest] {.async.} =
-    let sock = await connectWs(l.port)
+    let sock = await connectWs(l.port, l.token)
     let dec = newDecState()
     let bootDeadline = epochTime() + (ManifestDeadlineMs.float / 1000.0)
     while epochTime() < bootDeadline:
@@ -372,7 +399,7 @@ proc fetchManifestAfterSelectStoryFmi(l: Launcher;
 proc fetchManifestAfterSelectStoryDmp(l: Launcher;
                                        storyId: string): GenericManifest =
   proc flow(): Future[GenericManifest] {.async.} =
-    let sock = await connectWs(l.port)
+    let sock = await connectWs(l.port, l.token)
     let dec = newDecState()
     let bootDeadline = epochTime() + (ManifestDeadlineMs.float / 1000.0)
     while epochTime() < bootDeadline:

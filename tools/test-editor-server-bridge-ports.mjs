@@ -25,6 +25,7 @@ import { connect as netConnect } from 'node:net';
 import { fileURLToPath } from 'node:url';
 import { dirname, join } from 'node:path';
 import { mkdtempSync, writeFileSync } from 'node:fs';
+import { randomBytes } from 'node:crypto';
 import { tmpdir } from 'node:os';
 
 const SERVER = join(dirname(fileURLToPath(import.meta.url)), 'editor-server.mjs');
@@ -62,12 +63,18 @@ function freePort() {
 async function startEditorServer(env) {
   const staticRoot = mkdtempSync(join(tmpdir(), 'editor-server-static-'));
   writeFileSync(join(staticRoot, 'index.html'), 'ok\n', 'utf8');
+  // `/tui-bridge` needs a launch token to forward (see
+  // test-editor-server-origin-and-token.mjs); any token serves here.
+  const tokenFile = join(staticRoot, 'tui-term.token');
+  writeFileSync(tokenFile, randomBytes(32).toString('hex') + '\n', { mode: 0o600 });
   const port = await freePort();
   const proc = spawn(process.execPath, [SERVER], {
     env: {
       ...process.env,
       ISONIM_BRIDGE_PORTS: '',
       ISONIM_BRIDGE_PORT_OFFSET: '',
+      ISONIM_TUI_TERM_TOKEN_FILE: tokenFile,
+      EDITOR_SERVER_HOST: '127.0.0.1',
       ...env,
       PORT: String(port),
       EDITOR_STATIC_ROOT: staticRoot,
@@ -104,6 +111,7 @@ function upgrade(port, path) {
     const sock = netConnect({ host: '127.0.0.1', port }, () => {
       sock.write(
         `GET ${path} HTTP/1.1\r\nHost: remote.test\r\n` +
+          `Origin: http://127.0.0.1:${port}\r\n` +
           'Upgrade: websocket\r\nConnection: Upgrade\r\n' +
           'Sec-WebSocket-Key: ZmFrZWtleQ==\r\nSec-WebSocket-Version: 13\r\n\r\n',
       );

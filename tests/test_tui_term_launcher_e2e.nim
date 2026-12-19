@@ -16,12 +16,19 @@
 ##      story IDs (real evidence the launcher reseeded the VM).
 ##   4. The D-packet stream's decoded ASCII content changes between
 ##      the two stories (real evidence the launcher remounted).
+##   5. The launch token: `--token-file <path>` writes the bridge's token
+##      (mode 0600) before the listening line, which, like the rest of the
+##      launcher's output, never carries it; an upgrade without the token
+##      or with another is a `401`; the file is gone after SIGTERM.
+##   6. `--allowed-origin`: an upgrade from that origin is accepted, one
+##      from another page origin is a `403`.
 ##
 ## No mocks. The launcher binary IS the producer; this test
 ## exercises the same code path the editor exercises in production.
 
 import std/[asyncdispatch, asyncnet, json, nativesockets, net,
-            os, osproc, random, sets, strutils, times, unittest]
+            os, osproc, posix, random, sets, streams, strutils, tempfiles,
+            times, unittest]
 
 import isonim_tui_serve
 
@@ -38,10 +45,10 @@ proc recvSome(fd: AsyncFD; size: int): Future[string] {.async.} =
   buf.setLen(n)
   result = buf
 
-proc connectWs(port: int): Future[AsyncSocket] {.async.} =
+proc connectWs(port: int; token: string): Future[AsyncSocket] {.async.} =
   let sock = newAsyncSocket()
   await sock.connect("127.0.0.1", Port(port))
-  await handshake(sock, "127.0.0.1", port)
+  await handshake(sock, "127.0.0.1", port, launchTokenProtocolHeader(token))
   result = sock
 
 type DecState = ref object
@@ -126,11 +133,30 @@ type
   Launcher = ref object
     process: Process
     port: int
+    dir: string
+      ## Holds the token file; removed by `stop`.
+    tokenFile: string
+    token: string
 
-proc launch(): Launcher =
+proc readTokenFile(path: string; deadlineMs: int): string =
+  ## The token, once the file holds all of it (it is written before the
+  ## listening line, so this is at once in practice).
+  let deadline = epochTime() + (deadlineMs.float / 1000.0)
+  while epochTime() < deadline:
+    if fileExists(path):
+      let text = readFile(path)
+      if text.len == 2 * LaunchTokenBytes + 1 and text.endsWith("\n"):
+        return text.strip()
+    sleep(10)
+  raise newException(IOError, "no launch token in " & path)
+
+proc launch(extra: seq[string] = @[]): Launcher =
   let bin = resolveLauncherBinary()
   let port = pickPort()
-  let args = @["--demo=tasks", "--port", $port, "--fps", "30"]
+  let dir = createTempDir("tui-term-e2e-", "")
+  let tokenFile = dir / "launch.token"
+  let args = @["--demo=tasks", "--port", $port, "--fps", "30",
+               "--token-file", tokenFile] & extra
   let p = startProcess(bin, args = args,
                        options = {poStdErrToStdOut, poUsePath})
   if not waitForListen(port, deadlineMs = 4000):
@@ -139,12 +165,31 @@ proc launch(): Launcher =
     raise newException(IOError,
       "launcher " & bin & " did not bind to 127.0.0.1:" & $port &
       " within 4s")
-  Launcher(process: p, port: port)
+  Launcher(process: p, port: port, dir: dir, tokenFile: tokenFile,
+           token: readTokenFile(tokenFile, deadlineMs = 4000))
 
 proc stop(l: Launcher) =
   if l.process != nil and l.process.running:
     l.process.terminate()
     discard l.process.waitForExit(timeout = 2000)
+  removeDir(l.dir)
+
+proc upgradeStatus(port: int; protocols, origin: string): string =
+  ## The status line of an upgrade offering `protocols` from `origin`
+  ## (either may be empty).
+  let sock = newSocket()
+  defer: sock.close()
+  sock.connect("127.0.0.1", Port(port), timeout = 2000)
+  var req = "GET / HTTP/1.1\r\nHost: 127.0.0.1:" & $port & "\r\n" &
+    "Upgrade: websocket\r\nConnection: Upgrade\r\n" &
+    "Sec-WebSocket-Key: MDEyMzQ1Njc4OWFiY2RlZg==\r\n" &
+    "Sec-WebSocket-Version: 13\r\n"
+  if protocols.len > 0:
+    req.add "Sec-WebSocket-Protocol: " & protocols & "\r\n"
+  if origin.len > 0:
+    req.add "Origin: " & origin & "\r\n"
+  sock.send(req & "\r\n")
+  result = sock.recvLine(timeout = 5000)
 
 proc pathSet(m: TuiElementTreeManifest): HashSet[string] =
   result = initHashSet[string]()
@@ -180,7 +225,7 @@ suite "tui-term launcher end-to-end":
       let l = launch()
       defer: l.stop()
       proc flow(): Future[TuiElementTreeManifest] {.async.} =
-        let sock = await connectWs(l.port)
+        let sock = await connectWs(l.port, l.token)
         let dec = newDecState()
         let start = epochTime()
         while epochTime() - start < (ManifestDeadlineMs.float / 1000.0):
@@ -274,7 +319,7 @@ suite "tui-term launcher end-to-end":
         return (manifest: manifest, display: display)
 
       proc flow(): Future[void] {.async.} =
-        let sock = await connectWs(l.port)
+        let sock = await connectWs(l.port, l.token)
         let dec = newDecState()
         # Boot manifest + display.
         let boot = await fetchBootAndDisplay(sock, dec)
@@ -321,7 +366,7 @@ suite "tui-term launcher end-to-end":
 
       proc drainOneConnection(deadlineMs: int):
                               Future[string] {.async.} =
-        let sock = await connectWs(l.port)
+        let sock = await connectWs(l.port, l.token)
         let dec = newDecState()
         var display = ""
         var manifestSeen = false
@@ -361,3 +406,51 @@ suite "tui-term launcher end-to-end":
         check second.len > 50
         check second.contains("groceries")
       waitFor flow()
+
+  test "the launch token: --token-file, and refused without it":
+    when defined(windows):
+      skip()
+    else:
+      let l = launch()
+      var stopped = false
+      defer:
+        if not stopped: l.stop()
+      var st: Stat
+      check stat(l.tokenFile.cstring, st) == 0
+      check (st.st_mode.int and 0o777) == 0o600
+      check l.token.len == 2 * LaunchTokenBytes
+      var wrong = l.token
+      wrong[0] = (if wrong[0] == 'a': 'b' else: 'a')
+      check upgradeStatus(l.port, "", "") == "HTTP/1.1 401 Unauthorized"
+      check upgradeStatus(l.port, BridgeSubprotocol, "") ==
+        "HTTP/1.1 401 Unauthorized"
+      check upgradeStatus(l.port, launchTokenProtocolHeader(wrong), "") ==
+        "HTTP/1.1 401 Unauthorized"
+      check upgradeStatus(l.port, launchTokenProtocolHeader(l.token), "") ==
+        "HTTP/1.1 101 Switching Protocols"
+      l.process.terminate()
+      discard l.process.waitForExit(timeout = 2000)
+      let output = l.process.outputStream.readAll()
+      checkpoint(output)
+      check "listening on http://127.0.0.1:" & $l.port in output
+      check ("launch token in " & l.tokenFile) in output
+      check l.token notin output
+      check not fileExists(l.tokenFile)
+      stopped = true
+      l.stop()
+
+  test "--allowed-origin admits the proxied page's origin only":
+    when defined(windows):
+      skip()
+    else:
+      let editor = "http://127.0.0.1:8091"
+      let l = launch(@["--allowed-origin", editor])
+      defer: l.stop()
+      let token = launchTokenProtocolHeader(l.token)
+      check upgradeStatus(l.port, token, editor) ==
+        "HTTP/1.1 101 Switching Protocols"
+      check upgradeStatus(l.port, token, "http://evil.example") ==
+        "HTTP/1.1 403 Forbidden"
+      check upgradeStatus(l.port, token, "http://127.0.0.1:8092") ==
+        "HTTP/1.1 403 Forbidden"
+

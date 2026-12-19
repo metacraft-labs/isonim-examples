@@ -23,17 +23,24 @@ import std/[asyncdispatch, asyncnet, base64, nativesockets, strutils]
 
 const HeaderTerminator = "\r\n\r\n"
 
-proc handshake*(s: AsyncSocket; host: string; port: int) {.async.} =
+proc handshake*(s: AsyncSocket; host: string; port: int;
+                protocols = "") {.async.} =
   ## Send the upgrade request on the connected socket `s` and read the
   ## server's response header, up to and including its terminator and not
-  ## one byte further; fails unless the response is `101`.
+  ## one byte further; fails unless the response is `101`. `protocols`,
+  ## when given, is sent as `Sec-WebSocket-Protocol`: the tui-term
+  ## launcher requires its launch token there
+  ## (`launchTokenProtocolHeader(token)` from `isonim_tui_serve`).
   let key = encode("0123456789abcdef0123")
-  let req = "GET / HTTP/1.1\r\n" &
+  var req = "GET / HTTP/1.1\r\n" &
             "Host: " & host & ":" & $port & "\r\n" &
             "Upgrade: websocket\r\n" &
             "Connection: Upgrade\r\n" &
             "Sec-WebSocket-Key: " & key & "\r\n" &
-            "Sec-WebSocket-Version: 13\r\n\r\n"
+            "Sec-WebSocket-Version: 13\r\n"
+  if protocols.len > 0:
+    req.add "Sec-WebSocket-Protocol: " & protocols & "\r\n"
+  req.add "\r\n"
   await s.send(req)
   let fd = AsyncFD(getFd(s))
   var resp = ""
