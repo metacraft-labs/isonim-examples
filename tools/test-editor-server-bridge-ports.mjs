@@ -110,7 +110,9 @@ function upgrade(port, path) {
   return new Promise((resolve, reject) => {
     const sock = netConnect({ host: '127.0.0.1', port }, () => {
       sock.write(
-        `GET ${path} HTTP/1.1\r\nHost: remote.test\r\n` +
+        // `localhost`, so the launcher's `127.0.0.1:<its port>` shows the
+        // Host rewrite.
+        `GET ${path} HTTP/1.1\r\nHost: localhost:${port}\r\n` +
           `Origin: http://127.0.0.1:${port}\r\n` +
           'Upgrade: websocket\r\nConnection: Upgrade\r\n' +
           'Sec-WebSocket-Key: ZmFrZWtleQ==\r\nSec-WebSocket-Version: 13\r\n\r\n',

@@ -22,6 +22,18 @@
 //      bridges get no token.
 //   4. The token never appears in the server's output or in a reply to the
 //      browser, the error replies included.
+//   5. Every request and every upgrade whose `Host` is not exactly one of
+//      the server's own (`127.0.0.1:<port>`, `localhost:<port>`, any letter
+//      case), or that has no `Host` or two, is a 421 before anything else:
+//      `GET /`, an `/api/` request and an upgrade, with or without an own
+//      `Origin`; nothing reaches the daemon or a launcher, and no page is
+//      served.
+//   6. A request with a method other than GET and HEAD that carries a
+//      foreign `Origin` is a 403 on every path, not only `/api/`.
+//   7. The index page's `isonim-review-api` meta tag names the server's own
+//      origin, the one the page was asked for, and never a `Host` value.
+//   8. A token file that is a symlink or is not mode 0600 is a 502 that
+//      forwards nothing, as a malformed one is.
 //
 // Real subprocesses and real TCP; the "launchers" and the "daemon" are
 // capture servers that record what reaches them.
@@ -35,7 +47,7 @@ import { connect as netConnect } from 'node:net';
 import { networkInterfaces, tmpdir } from 'node:os';
 import { fileURLToPath } from 'node:url';
 import { dirname, join } from 'node:path';
-import { mkdtempSync, rmSync, writeFileSync } from 'node:fs';
+import { chmodSync, mkdtempSync, rmSync, symlinkSync, writeFileSync } from 'node:fs';
 import { randomBytes } from 'node:crypto';
 
 const SERVER = join(dirname(fileURLToPath(import.meta.url)), 'editor-server.mjs');
@@ -165,6 +177,15 @@ function upgrade(port, path, { origin, protocols } = {}) {
   if (origin !== undefined) req += `Origin: ${origin}\r\n`;
   if (protocols !== undefined) req += `Sec-WebSocket-Protocol: ${protocols}\r\n`;
   return raw(port, req + '\r\n');
+}
+
+function request(port, { method = 'GET', path = '/', host, origin, extra = '' } = {}) {
+  let req = `${method} ${path} HTTP/1.1\r\n`;
+  if (host !== null) req += `Host: ${host ?? `127.0.0.1:${port}`}\r\n`;
+  if (origin !== undefined) req += `Origin: ${origin}\r\n`;
+  req += extra;
+  if (method !== 'GET' && method !== 'HEAD') req += 'Content-Length: 0\r\n';
+  return raw(port, req + 'Connection: close\r\n\r\n');
 }
 
 function apiGet(port, origin) {
@@ -301,6 +322,112 @@ test('an /api/ request from another origin is refused', async () => {
     assert.equal(daemon.seen.length, 2);
   });
 });
+
+test('a request or upgrade to another host is a 421 before anything else', async () => {
+  await withSetup(async ({ server, term, gpui, daemon, own }) => {
+    const port = server.port;
+    const foreign = [
+      'evil.example',
+      `evil.example:${port}`,
+      `127.0.0.1:${port + 1}`,
+      '127.0.0.1',
+      `127.0.0.2:${port}`,
+      `[::1]:${port}`,
+      `127.0.0.1:${port}.evil.example`,
+      '',
+    ];
+    for (const host of [...foreign, null]) {
+      for (const path of ['/', '/index.html', '/api/editor/state']) {
+        for (const origin of [undefined, own]) {
+          const reply = await request(port, { path, host, origin });
+          replies.push(reply);
+          // Node answers a request without `Host` 400 itself.
+          const refusal = host === null ? /^HTTP\/1\.1 (400|421)/ : /^HTTP\/1\.1 421/;
+          assert.match(reply, refusal, `${path} with Host ${host}: ${reply}`);
+          assert.doesNotMatch(reply, /isonim-review-api|ok\n/);
+        }
+      }
+      const up =
+        'GET /tui-bridge HTTP/1.1\r\n' +
+        (host === null ? '' : `Host: ${host}\r\n`) +
+        `Origin: ${own}\r\nUpgrade: websocket\r\nConnection: Upgrade\r\n` +
+        'Sec-WebSocket-Key: ZmFrZWtleQ==\r\nSec-WebSocket-Version: 13\r\n\r\n';
+      const reply = await raw(port, up);
+      replies.push(reply);
+      const upRefusal = host === null ? /^HTTP\/1\.1 (400|421)/ : /^HTTP\/1\.1 421/;
+      assert.match(reply, upRefusal, `upgrade with Host ${host}: ${reply}`);
+    }
+    // Two Host lines, the first one own.
+    const twice = await request(port, {
+      path: '/api/editor/state',
+      extra: 'Host: evil.example\r\n',
+    });
+    assert.match(twice, /^HTTP\/1\.1 421/, twice);
+    await settle();
+    assert.equal(daemon.seen.length, 0);
+    assert.equal(term.captured.length, 0);
+    assert.equal(gpui.captured.length, 0);
+    // The own hosts, in any letter case, are served.
+    for (const host of [`127.0.0.1:${port}`, `localhost:${port}`, `LocalHost:${port}`]) {
+      assert.match(await request(port, { path: '/', host }), /^HTTP\/1\.1 200/);
+      assert.match(await request(port, { path: '/api/editor/state', host }), /^HTTP\/1\.1 200/);
+    }
+  });
+});
+
+test('a non-GET request from another origin is refused on every path', async () => {
+  await withSetup(async ({ server, daemon, own }) => {
+    const port = server.port;
+    for (const method of ['POST', 'PUT', 'DELETE', 'PATCH', 'OPTIONS']) {
+      for (const path of ['/', '/index.html', '/anything', '/api/editor/state']) {
+        for (const origin of ['http://evil.example', 'null', `http://127.0.0.1:${port + 1}`]) {
+          const reply = await request(port, { method, path, origin });
+          assert.match(reply, /^HTTP\/1\.1 403/, `${method} ${path} from ${origin}: ${reply}`);
+        }
+      }
+    }
+    await settle();
+    assert.equal(daemon.seen.length, 0);
+    // Its own origin, and none, are not refused for their origin.
+    assert.match(await request(port, { method: 'POST', path: '/api/x', origin: own }), /^HTTP\/1\.1 200/);
+    assert.match(await request(port, { method: 'POST', path: '/api/x' }), /^HTTP\/1\.1 200/);
+    // A plain GET of the page from a foreign origin is not an /api/ request.
+    assert.match(await request(port, { path: '/', origin: 'http://evil.example' }), /^HTTP\/1\.1 200/);
+  });
+});
+
+test('the page names its own origin, never a Host value', async () => {
+  await withSetup(async ({ server }) => {
+    const port = server.port;
+    for (const host of [`127.0.0.1:${port}`, `localhost:${port}`, `LOCALHOST:${port}`]) {
+      const reply = await request(port, { path: '/', host });
+      const meta = /<meta name="isonim-review-api" content="([^"]*)">/.exec(reply);
+      assert.ok(meta, reply);
+      assert.equal(meta[1], `http://${host.toLowerCase()}`);
+    }
+  });
+});
+
+for (const [label, prepare] of [
+  ['a token file that is a symlink', (tokenFile, token) => {
+    const target = tokenFile + '.target';
+    writeFileSync(target, token + '\n', { mode: 0o600 });
+    rmSync(tokenFile);
+    symlinkSync(target, tokenFile);
+  }],
+  ['a token file of mode 0644', (tokenFile) => chmodSync(tokenFile, 0o644)],
+  ['a token file of mode 0400', (tokenFile) => chmodSync(tokenFile, 0o400)],
+]) {
+  test(`${label} is a 502 that forwards nothing`, async () => {
+    await withSetup(async ({ term, token, tokenFile, own, ask }) => {
+      prepare(tokenFile, token);
+      const reply = await ask('/tui-bridge', { origin: own });
+      assert.match(reply, /^HTTP\/1\.1 502/, reply);
+      await settle();
+      assert.equal(term.captured.length, 0);
+    });
+  });
+}
 
 test('the tui-term upgrade carries the launch token, read at request time', async () => {
   await withSetup(async ({ term, gpui, token, tokenFile, own, ask }) => {
