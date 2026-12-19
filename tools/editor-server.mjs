@@ -35,6 +35,15 @@
 //    token is read, at each upgrade, from the file the launcher wrote with
 //    `--token-file` (`ISONIM_TUI_TERM_TOKEN_FILE`), so a restarted launcher
 //    is picked up. It is never logged, and no reply carries it.
+//  * Adds the review daemon's launch token (`X-IsoNim-Review-Token`) to
+//    every `/api/` request it forwards, in place of any value the client
+//    sent: the daemon answers nothing but `/health` without it. The token
+//    is read, at each request, from the daemon's token file:
+//    `ISONIM_REVIEW_TOKEN_FILE`, else the daemon's default
+//    (`$XDG_RUNTIME_DIR/isonim-review/token-<daemon port>`, or
+//    `~/.isonim/run/...` without `XDG_RUNTIME_DIR`). When it cannot be
+//    read the request is a 502 and nothing is forwarded. It is never
+//    logged, and no reply carries it.
 //
 // The editor JS bundle is responsible for producing `ws://<location.host>/bridge/<backend>`
 // URLs (see `bridgeUrlForBackend` in src/isonim/editor/streaming_preview.nim).
@@ -43,6 +52,7 @@ import { createServer, request as httpRequest } from 'node:http';
 import { connect as tcpConnect } from 'node:net';
 import { readFile, stat } from 'node:fs/promises';
 import { closeSync, constants as fsConstants, fstatSync, openSync, readSync } from 'node:fs';
+import { homedir } from 'node:os';
 import { fileURLToPath } from 'node:url';
 import { dirname, join, normalize, sep } from 'node:path';
 
@@ -84,6 +94,17 @@ const DAEMON_PORT = Number.parseInt(
   process.env.ISONIM_DAEMON_PORT || '8113',
   10,
 );
+
+// The daemon's launch token file: see the header. Read at each `/api/`
+// request, never at startup, and never logged.
+const REVIEW_TOKEN_HEADER = 'x-isonim-review-token';
+const REVIEW_TOKEN_FILE =
+  process.env.ISONIM_REVIEW_TOKEN_FILE ||
+  join(
+    process.env.XDG_RUNTIME_DIR || join(homedir(), '.isonim', 'run'),
+    'isonim-review',
+    `token-${DAEMON_PORT}`,
+  );
 
 // Per-backend launcher port table — the defaults must match
 // `bridgePortForBackend` in src/isonim/editor/streaming_preview.nim.
@@ -204,9 +225,18 @@ async function safePath(reqUrl) {
 // Proxy /api/* HTTP requests to the daemon. Streams request and
 // response bodies bidirectionally; preserves headers verbatim except
 // for `host`, which we rewrite to the daemon's address so the daemon
-// sees the request as local, and `origin`, which is dropped.
+// sees the request as local, `origin`, which is dropped, and the
+// daemon's launch token, which is this server's own (see the header).
 function proxyToDaemon(req, res) {
+  const token = readTokenFile(REVIEW_TOKEN_FILE, /^([0-9a-f]{64})\n?$/);
+  if (token === null) {
+    req.resume();
+    res.writeHead(502, { 'content-type': 'text/plain' });
+    res.end('Editor daemon token unavailable');
+    return;
+  }
   const headers = { ...req.headers };
+  headers[REVIEW_TOKEN_HEADER] = token;
   delete headers.host;
   headers.host = `${DAEMON_HOST}:${DAEMON_PORT}`;
   // The browser's `Origin` was checked here (`refusedByOrigin`). The
@@ -313,18 +343,18 @@ function refusedByOrigin(req, url) {
   return !originIsOwn(origin);
 }
 
-// The tui-term launcher's token, read now from its token file: 64 lowercase
-// hex digits and a newline. `null` when the file is unset, missing or holds
-// anything else; the caller answers 502 without saying more.
-// The file must be a regular file, not a symlink (opened with
-// `O_NOFOLLOW`), owned by this user and of mode 0600, as the launcher
-// writes it; anything else is refused the same way.
-function readTuiTermToken() {
-  if (TUI_TERM_TOKEN_FILE === '') return null;
+// A launch token, read now from the token file at `path`, whose whole text
+// must match `form` (its first group is the token). `null` when the path is
+// unset or the file is missing or holds anything else; the caller answers
+// 502 without saying more. The file must be a regular file, not a symlink
+// (opened with `O_NOFOLLOW`), owned by this user and of mode 0600, as the
+// daemon and the launcher write it; anything else is refused the same way.
+function readTokenFile(path, form) {
+  if (path === '') return null;
   let fd;
   try {
     fd = openSync(
-      TUI_TERM_TOKEN_FILE,
+      path,
       fsConstants.O_RDONLY | fsConstants.O_NOFOLLOW | fsConstants.O_NONBLOCK | fsConstants.O_NOCTTY,
     );
   } catch {
@@ -342,8 +372,13 @@ function readTuiTermToken() {
   } finally {
     closeSync(fd);
   }
-  const match = /^([0-9a-f]{64})\n$/.exec(text);
+  const match = form.exec(text);
   return match ? match[1] : null;
+}
+
+// The tui-term launcher's token: 64 lowercase hex digits and a newline.
+function readTuiTermToken() {
+  return readTokenFile(TUI_TERM_TOKEN_FILE, /^([0-9a-f]{64})\n$/);
 }
 
 // The `Sec-WebSocket-Protocol` value to send upstream: what the browser

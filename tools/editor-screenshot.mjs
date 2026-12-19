@@ -30,6 +30,7 @@ import {
   rmSync,
   existsSync,
   mkdtempSync,
+  readFileSync,
   writeFileSync,
 } from "fs";
 import { tmpdir } from "os";
@@ -46,8 +47,15 @@ import { loadPlaywright } from "./browser-playwright.mjs";
 // `/tui-bridge` upgrade (`ISONIM_TUI_TERM_TOKEN_FILE`). One per run.
 const TUI_TERM_TOKEN_DIR = mkdtempSync(join(tmpdir(), "isonim-tui-term-token-"));
 const TUI_TERM_TOKEN_FILE = join(TUI_TERM_TOKEN_DIR, "tui-term.token");
+// The design-review daemon this tool starts writes its launch token here
+// (`--token-file`), in a directory only this user can read. The pages call
+// that daemon directly, so every browser context sends the token
+// (`daemonContextOptions`). One per run.
+const REVIEW_TOKEN_DIR = mkdtempSync(join(tmpdir(), "isonim-review-token-"));
+const REVIEW_TOKEN_FILE = join(REVIEW_TOKEN_DIR, "token");
 process.on("exit", () => {
   rmSync(TUI_TERM_TOKEN_DIR, { recursive: true, force: true });
+  rmSync(REVIEW_TOKEN_DIR, { recursive: true, force: true });
 });
 
 const execAsync = promisify(exec);
@@ -331,6 +339,14 @@ function dropDesignReviewDaemonState(state) {
 // editor server's, since `ISONIM_REVIEW_API_FOR_SCREENSHOTS` points the
 // page at the daemon). The daemon refuses any other `Origin`. Taken from
 // the first call, which starts the daemon.
+// The browser-context options a page that calls this tool's daemon needs:
+// its launch token on every request (none when no daemon runs).
+function daemonContextOptions() {
+  return designReviewDaemonState
+    ? { extraHTTPHeaders: designReviewDaemonState.daemonHeaders }
+    : {};
+}
+
 export async function ensureDesignReviewDaemon({ allowedOrigins = [] } = {}) {
   if (designReviewDaemonState) return designReviewDaemonState;
 
@@ -427,7 +443,7 @@ export async function ensureDesignReviewDaemon({ allowedOrigins = [] } = {}) {
   const daemonProc = spawn(
     ISONIM_REVIEW_CLI,
     ["serve", "--migrations", ISONIM_REVIEW_MIG_DIR,
-     "--config", configPath],
+     "--config", configPath, "--token-file", REVIEW_TOKEN_FILE],
     {
       env: {
         ...process.env,
@@ -487,6 +503,10 @@ export async function ensureDesignReviewDaemon({ allowedOrigins = [] } = {}) {
     configPath,
     psqlUrl: `postgres://design_review_app@127.0.0.1:${pgPort}/isonim_design_review`,
     apiBaseUrl: `http://127.0.0.1:${httpPort}`,
+    // The daemon wrote its token file before READY.
+    daemonHeaders: {
+      "X-IsoNim-Review-Token": readFileSync(REVIEW_TOKEN_FILE, "ascii").trim(),
+    },
     daemonProc,
     teardown: () => {
       const s = designReviewDaemonState;
@@ -3025,6 +3045,7 @@ async function main() {
           const context = await browser.newContext({
             viewport: { width: vp.width, height: vp.height },
             deviceScaleFactor: 2,
+            ...daemonContextOptions(),
           });
           const page = await context.newPage();
           // M-EVP-12: views that drive M-EVP-10 / M-EVP-11 mirrors must
@@ -3086,6 +3107,7 @@ async function captureRenderCell(browser, port, cell, outPath) {
   const context = await browser.newContext({
     viewport: { width: 1920, height: 1080 },
     deviceScaleFactor: 1,
+    ...daemonContextOptions(),
   });
   const page = await context.newPage();
   await page.addInitScript(() => { window.__isonimTestMode = true; });
