@@ -42,14 +42,16 @@
 //    `ISONIM_REVIEW_TOKEN_FILE`, else the daemon's default
 //    (`$XDG_RUNTIME_DIR/isonim-review/token-<daemon port>`, or
 //    `~/.isonim/run/...` without `XDG_RUNTIME_DIR`). When it cannot be
-//    read the request is a 502 and nothing is forwarded. It is never
-//    logged, and no reply carries it.
+//    read, or `ISONIM_DAEMON_HOST` is not `localhost` or a loopback IP
+//    address as written (the daemon listens on loopback only, and its token
+//    goes to no other host), the request is a 502 and nothing is
+//    forwarded. It is never logged, and no reply carries it.
 //
 // The editor JS bundle is responsible for producing `ws://<location.host>/bridge/<backend>`
 // URLs (see `bridgeUrlForBackend` in src/isonim/editor/streaming_preview.nim).
 
 import { createServer, request as httpRequest } from 'node:http';
-import { connect as tcpConnect } from 'node:net';
+import { connect as tcpConnect, isIPv4, isIPv6 } from 'node:net';
 import { readFile, stat } from 'node:fs/promises';
 import { closeSync, constants as fsConstants, fstatSync, openSync, readSync } from 'node:fs';
 import { homedir } from 'node:os';
@@ -94,6 +96,15 @@ const DAEMON_PORT = Number.parseInt(
   process.env.ISONIM_DAEMON_PORT || '8113',
   10,
 );
+
+// Whether `host` is `localhost` or a loopback IP address, as written (a name
+// or number that only resolves to one is not).
+function isLoopbackHost(host) {
+  if (host === 'localhost') return true;
+  if (isIPv4(host)) return host.split('.')[0] === '127';
+  return isIPv6(host) && new URL(`http://[${host}]/`).hostname === '[::1]';
+}
+const DAEMON_IS_LOOPBACK = isLoopbackHost(DAEMON_HOST);
 
 // The daemon's launch token file: see the header. Read at each `/api/`
 // request, never at startup, and never logged.
@@ -228,7 +239,9 @@ async function safePath(reqUrl) {
 // sees the request as local, `origin`, which is dropped, and the
 // daemon's launch token, which is this server's own (see the header).
 function proxyToDaemon(req, res) {
-  const token = readTokenFile(REVIEW_TOKEN_FILE, /^([0-9a-f]{64})\n?$/);
+  const token = DAEMON_IS_LOOPBACK
+    ? readTokenFile(REVIEW_TOKEN_FILE, /^([0-9a-f]{64})\n?$/)
+    : null;
   if (token === null) {
     req.resume();
     res.writeHead(502, { 'content-type': 'text/plain' });

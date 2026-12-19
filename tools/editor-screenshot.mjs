@@ -41,6 +41,7 @@ import { createHash } from "crypto";
 import net from "net";
 import zlib from "zlib";
 import { loadPlaywright } from "./browser-playwright.mjs";
+import { REVIEW_TOKEN_HEADER, sendReviewTokenToDaemon } from "./review-daemon-token.mjs";
 
 // The tui-term launcher writes its launch token here (`--token-file`), in a
 // directory only this user can read, and editor-server.mjs reads it on each
@@ -49,8 +50,8 @@ const TUI_TERM_TOKEN_DIR = mkdtempSync(join(tmpdir(), "isonim-tui-term-token-"))
 const TUI_TERM_TOKEN_FILE = join(TUI_TERM_TOKEN_DIR, "tui-term.token");
 // The design-review daemon this tool starts writes its launch token here
 // (`--token-file`), in a directory only this user can read. The pages call
-// that daemon directly, so every browser context sends the token
-// (`daemonContextOptions`). One per run.
+// that daemon directly, so every browser context sends the token to it, and
+// only to it (`sendTokenToDaemon`). One per run.
 const REVIEW_TOKEN_DIR = mkdtempSync(join(tmpdir(), "isonim-review-token-"));
 const REVIEW_TOKEN_FILE = join(REVIEW_TOKEN_DIR, "token");
 process.on("exit", () => {
@@ -339,12 +340,12 @@ function dropDesignReviewDaemonState(state) {
 // editor server's, since `ISONIM_REVIEW_API_FOR_SCREENSHOTS` points the
 // page at the daemon). The daemon refuses any other `Origin`. Taken from
 // the first call, which starts the daemon.
-// The browser-context options a page that calls this tool's daemon needs:
-// its launch token on every request (none when no daemon runs).
-function daemonContextOptions() {
-  return designReviewDaemonState
-    ? { extraHTTPHeaders: designReviewDaemonState.daemonHeaders }
-    : {};
+// Gives `context` this tool's daemon's launch token on its requests to the
+// daemon, and on no other request (nothing when no daemon runs).
+async function sendTokenToDaemon(context) {
+  const s = designReviewDaemonState;
+  if (!s) return;
+  await sendReviewTokenToDaemon(context, s.apiBaseUrl, s.daemonHeaders[REVIEW_TOKEN_HEADER]);
 }
 
 export async function ensureDesignReviewDaemon({ allowedOrigins = [] } = {}) {
@@ -505,7 +506,7 @@ export async function ensureDesignReviewDaemon({ allowedOrigins = [] } = {}) {
     apiBaseUrl: `http://127.0.0.1:${httpPort}`,
     // The daemon wrote its token file before READY.
     daemonHeaders: {
-      "X-IsoNim-Review-Token": readFileSync(REVIEW_TOKEN_FILE, "ascii").trim(),
+      [REVIEW_TOKEN_HEADER]: readFileSync(REVIEW_TOKEN_FILE, "ascii").trim(),
     },
     daemonProc,
     teardown: () => {
@@ -3045,8 +3046,8 @@ async function main() {
           const context = await browser.newContext({
             viewport: { width: vp.width, height: vp.height },
             deviceScaleFactor: 2,
-            ...daemonContextOptions(),
           });
+          await sendTokenToDaemon(context);
           const page = await context.newPage();
           // M-EVP-12: views that drive M-EVP-10 / M-EVP-11 mirrors must
           // see `window.__isonimTestMode === true` BEFORE the editor
@@ -3107,8 +3108,8 @@ async function captureRenderCell(browser, port, cell, outPath) {
   const context = await browser.newContext({
     viewport: { width: 1920, height: 1080 },
     deviceScaleFactor: 1,
-    ...daemonContextOptions(),
   });
+  await sendTokenToDaemon(context);
   const page = await context.newPage();
   await page.addInitScript(() => { window.__isonimTestMode = true; });
   try {
