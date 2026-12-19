@@ -209,8 +209,29 @@ that must not use them, such as a test given its own port range or a second
 editor on the same host, moves them with `ISONIM_BRIDGE_PORT_OFFSET=<n>`
 (every default plus `n`) or `ISONIM_BRIDGE_PORTS=gpui=18103,tui-term=18112`
 (the named backends, over the offset). A value it cannot read stops the
-server. `node tools/test-editor-server-bridge-ports.mjs` and
-`node tools/test-editor-server-proxy.mjs` test the proxy.
+server.
+
+The editor server listens on 127.0.0.1 only (`EDITOR_SERVER_HOST` may
+name nothing else); from another machine, reach it through
+`ssh -L 8091:127.0.0.1:8091 <host>`. It forwards a WebSocket upgrade only
+when its `Origin` is exactly its own, `http://127.0.0.1:<port>` or
+`http://localhost:<port>`, and refuses an `/api/` request from any other
+origin: it serves its own page only.
+
+The tui-term launcher (`isonim-examples-tui-term`) is isonim-tui-serve's
+server with an in-process connection hook, so every upgrade must present
+its launch token (the subprotocol `isonim-tui-serve.token.<token>`;
+anything else is a `401`) and pass its `Origin` check. `--token-file
+<path>` writes the token (mode 0600) before the listening line and removes
+it when the launcher ends; `--allowed-origin <origin>` (repeatable) admits
+the editor's page origin, which the proxy forwards unchanged. The editor
+tab does not handle the token: the editor server reads it from
+`ISONIM_TUI_TERM_TOKEN_FILE` at each `/tui-bridge` upgrade and adds it to
+the request it forwards, and never logs it. `just editor-serve-all` and
+the browser suite's config wire both ends.
+`node tools/test-editor-server-bridge-ports.mjs`,
+`node tools/test-editor-server-proxy.mjs` and
+`node tools/test-editor-server-origin-and-token.mjs` test the proxy.
 
 Per-backend dispatch convention: one launcher per Linux backend
 (`build/backends/isonim-examples-{web,tui,gpui,freya}`). Each

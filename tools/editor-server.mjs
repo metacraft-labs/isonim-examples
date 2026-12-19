@@ -1,16 +1,32 @@
 // Editor server with same-origin WebSocket proxying.
 //
-// Replaces `python3 -m http.server 8091` so the editor can be served to a
-// remote browser. The browser's hardcoded `ws://127.0.0.1:<port>` would
-// resolve to the browser's own loopback (no launchers there), which fails for
-// any reviewer not running locally on the editor host.
+// Replaces `python3 -m http.server 8091`: the editor page, the daemon API
+// and every launcher's WebSocket are reached through this one origin.
 //
 // This server:
+//  * Listens on loopback only (127.0.0.1), like the daemon and the
+//    launchers it relays, since it presents the tui-term launcher's launch
+//    token on the page's behalf. A reviewer on another machine reaches it
+//    through an SSH tunnel (`ssh -L 8091:127.0.0.1:8091 <editor host>`),
+//    which keeps the page's origin `http://127.0.0.1:8091`.
+//    `EDITOR_SERVER_HOST` may only name 127.0.0.1; any other value stops the
+//    server.
 //  * Serves the static editor bundle from `build/editor/` on the configured
 //    port (default 8091).
 //  * Proxies WS upgrades on `/bridge/<backend>` to the matching launcher
 //    listening on 127.0.0.1:<port>. The path-based URL means the browser
 //    always connects to the same origin as the page; we tunnel inside.
+//  * Refuses, with 403, a WebSocket upgrade whose `Origin` is not exactly
+//    this server's own (`http://127.0.0.1:<port>` or
+//    `http://localhost:<port>`, the bound port), a missing `Origin`
+//    included, and an `/api/` request that carries any other `Origin`: the
+//    proxy serves its own page only. A browser sends `Origin` on every
+//    WebSocket handshake.
+//  * Adds the tui-term launcher's launch token to the upgrade it forwards
+//    on `/tui-bridge`: the launcher refuses an upgrade without it. The
+//    token is read, at each upgrade, from the file the launcher wrote with
+//    `--token-file` (`ISONIM_TUI_TERM_TOKEN_FILE`), so a restarted launcher
+//    is picked up. It is never logged, and no reply carries it.
 //
 // The editor JS bundle is responsible for producing `ws://<location.host>/bridge/<backend>`
 // URLs (see `bridgeUrlForBackend` in src/isonim/editor/streaming_preview.nim).
@@ -18,10 +34,31 @@
 import { createServer, request as httpRequest } from 'node:http';
 import { connect as tcpConnect } from 'node:net';
 import { readFile, stat } from 'node:fs/promises';
+import { readFileSync } from 'node:fs';
 import { fileURLToPath } from 'node:url';
 import { dirname, join, normalize, sep } from 'node:path';
 
 const PORT = Number.parseInt(process.env.PORT || '8091', 10);
+
+// Loopback only: see the header. The variable exists so a launch script can
+// state the host explicitly; it cannot widen the bind.
+const HOST = '127.0.0.1';
+{
+  const asked = (process.env.EDITOR_SERVER_HOST || '').trim();
+  if (asked !== '' && asked !== HOST) {
+    console.error(
+      `[editor-server] EDITOR_SERVER_HOST=${asked}: this server listens on ` +
+        `${HOST} only (it relays loopback-only launchers and presents their ` +
+        `launch token); reach it from elsewhere through an SSH tunnel`,
+    );
+    process.exit(2);
+  }
+}
+
+// The tui-term launcher's token file (its `--token-file`). Read at each
+// `/tui-bridge` upgrade, never at startup, and never logged.
+const TUI_TERM_TOKEN_FILE = process.env.ISONIM_TUI_TERM_TOKEN_FILE || '';
+const TOKEN_PROTOCOL_PREFIX = 'isonim-tui-serve.token.';
 const ROOT = process.env.EDITOR_STATIC_ROOT
   ? process.env.EDITOR_STATIC_ROOT
   : join(dirname(fileURLToPath(import.meta.url)), '..', 'build', 'editor');
@@ -214,10 +251,50 @@ function injectDaemonMeta(html, host) {
   return html.replace(/<head>/i, `<head>\n    ${tag}`);
 }
 
+// This server's own origins, once it is bound: the loopback spellings of
+// the bound port. An exact string match, no prefix or case folding.
+let ownOrigins = new Set();
+
+function originIsOwn(origin) {
+  return typeof origin === 'string' && ownOrigins.has(origin);
+}
+
+// The tui-term launcher's token, read now from its token file: 64 lowercase
+// hex digits and a newline. `null` when the file is unset, missing or holds
+// anything else; the caller answers 502 without saying more.
+function readTuiTermToken() {
+  if (TUI_TERM_TOKEN_FILE === '') return null;
+  let text;
+  try {
+    text = readFileSync(TUI_TERM_TOKEN_FILE, 'utf8');
+  } catch {
+    return null;
+  }
+  const match = /^([0-9a-f]{64})\n$/.exec(text);
+  return match ? match[1] : null;
+}
+
+// The `Sec-WebSocket-Protocol` value to send upstream: what the browser
+// offered, without any token entry of its own, then this launcher's token.
+function withLaunchToken(offered, token) {
+  const entries = (Array.isArray(offered) ? offered.join(',') : offered || '')
+    .split(',')
+    .map((e) => e.trim())
+    .filter((e) => e !== '' && !e.startsWith(TOKEN_PROTOCOL_PREFIX));
+  entries.push(TOKEN_PROTOCOL_PREFIX + token);
+  return entries.join(', ');
+}
+
 const server = createServer(async (req, res) => {
   const url = req.url || '/';
-  // Daemon HTTP API proxy — anything under /api/* goes to the daemon.
+  // Daemon HTTP API proxy — anything under /api/* goes to the daemon. A
+  // request another page's script sent carries that page's `Origin`.
   if (url.startsWith('/api/')) {
+    if (req.headers.origin !== undefined && !originIsOwn(req.headers.origin)) {
+      res.writeHead(403, { 'content-type': 'text/plain' });
+      res.end('forbidden: foreign origin');
+      return;
+    }
     proxyToDaemon(req, res);
     return;
   }
@@ -249,6 +326,15 @@ const server = createServer(async (req, res) => {
 });
 
 server.on('upgrade', (req, clientSocket, head) => {
+  // Same origin only, before any routing: see the header.
+  if (!originIsOwn(req.headers.origin)) {
+    clientSocket.write(
+      'HTTP/1.1 403 Forbidden\r\nContent-Type: text/plain\r\n' +
+        'Connection: close\r\n\r\nforbidden: foreign or missing origin',
+    );
+    clientSocket.destroy();
+    return;
+  }
   // Path-based bridge routing: /bridge/tui -> 127.0.0.1:8102, etc.
   // (the defaults; see BRIDGE_PORTS for the overrides).
   //
@@ -278,6 +364,21 @@ server.on('upgrade', (req, clientSocket, head) => {
     clientSocket.destroy();
     return;
   }
+  // The tui-term launcher requires its launch token on the upgrade.
+  let protocols = req.headers['sec-websocket-protocol'];
+  if (backend === 'tui-term') {
+    const token = readTuiTermToken();
+    if (token === null) {
+      clientSocket.write(
+        'HTTP/1.1 502 Bad Gateway\r\nContent-Type: text/plain\r\n' +
+          'Connection: close\r\n\r\nlauncher tui-term: no launch token ' +
+          '(start it with --token-file and set ISONIM_TUI_TERM_TOKEN_FILE)',
+      );
+      clientSocket.destroy();
+      return;
+    }
+    protocols = withLaunchToken(protocols, token);
+  }
   // Open a TCP socket to the launcher and forward the upgrade request
   // verbatim. After the launcher's 101 response, both sides just pipe
   // raw bytes (RFC 6455 framing is opaque to us).
@@ -290,11 +391,14 @@ server.on('upgrade', (req, clientSocket, head) => {
     for (const [k, v] of Object.entries(req.headers)) {
       if (k.toLowerCase() === 'host') {
         lines.push(`Host: 127.0.0.1:${port}`);
+      } else if (k.toLowerCase() === 'sec-websocket-protocol') {
+        // Rebuilt below (with the tui-term token where it applies).
       } else {
         const values = Array.isArray(v) ? v : [v];
         for (const vv of values) lines.push(`${k}: ${vv}`);
       }
     }
+    if (protocols) lines.push(`Sec-WebSocket-Protocol: ${protocols}`);
     lines.push('\r\n');
     upstream.write(lines.join('\r\n'));
     if (head && head.length) upstream.write(head);
@@ -314,8 +418,16 @@ server.on('upgrade', (req, clientSocket, head) => {
   clientSocket.on('close', () => upstream.destroy());
 });
 
-server.listen(PORT, '0.0.0.0', () => {
-  console.log(`[editor-server] serving ${ROOT} on http://0.0.0.0:${PORT}`);
+server.listen(PORT, HOST, () => {
+  // Read back from the socket, so the line states the bind that happened.
+  const bound = server.address();
+  ownOrigins = new Set([
+    `http://127.0.0.1:${bound.port}`,
+    `http://localhost:${bound.port}`,
+  ]);
+  console.log(
+    `[editor-server] serving ${ROOT} on http://${bound.address}:${bound.port}`,
+  );
   console.log(`[editor-server] /api/* -> ${DAEMON_HOST}:${DAEMON_PORT}  (isonim-review daemon)`);
   console.log(`[editor-server] bridge routes:`);
   for (const [k, v] of Object.entries(BRIDGE_PORTS)) {

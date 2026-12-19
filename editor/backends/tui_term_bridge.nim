@@ -1,11 +1,17 @@
 ## RS-M13: D/M/P terminal bridge for the new TUI launcher.
 ##
-## A minimal in-process WS bridge purpose-built for the
-## ``isonim-examples-tui-term`` launcher. It differs from
-## ``isonim-tui-serve``'s shipping bridge in one key respect: the
-## bridge here OWNS the harness — there's no child process and no
-## stdio plumbing. Each WS connection drives one launcher composition
-## root in-process via the supplied closures:
+## The in-process WS bridge of the ``isonim-examples-tui-term``
+## launcher. The HTTP server, the WebSocket handshake and every check
+## on it are ``isonim-tui-serve``'s own server (``newServer`` with
+## ``ServeConfig.onConnection``): the loopback bind, the ``Origin``
+## check (the bridge's own origins plus ``allowedOrigins``) and the
+## launch token (``launchToken``, offered by a client as the
+## subprotocol ``isonim-tui-serve.token.<token>``; anything else is a
+## ``401`` before the protocol switch). What differs from the shipping
+## bridge is what runs after the upgrade: the bridge here OWNS the
+## harness — there's no child process and no stdio plumbing. Each WS
+## connection drives one launcher composition root in-process via the
+## supplied closures:
 ##
 ##   * ``displaySource``: ``proc(): string`` — pull the latest ANSI
 ##     escape-sequence bytes from the harness (typically
@@ -26,15 +32,11 @@
 ##     only on (id, bounds)-change; emit D packets from the bytes
 ##     produced since the last flush.
 
-import std/[asyncdispatch, asynchttpserver, asyncnet, base64, httpcore,
-            importutils, nativesockets, strutils]
-import std/sha1 as sha1Mod
+import std/[asyncdispatch, asyncnet, nativesockets, strutils]
 
 import isonim_tui_serve
 
 const
-  WebSocketGuid = "258EAFA5-E914-47DA-95CA-C5AB0DC85B11"
-    ## RFC 6455 §1.3 magic GUID.
   CloseProtocolError = 1002'u16
     ## RFC 6455 §7.4.1 status code for protocol error.
 
@@ -61,6 +63,10 @@ type
 
   TerminalBridgeConfig* = object
     port*: Port
+    allowedOrigins*: seq[string]
+      ## Page origins, besides the bridge's own, whose WebSocket upgrades
+      ## are accepted: the origin of an editor whose proxy forwards the
+      ## browser's upgrade here. See ``ServeConfig.allowedOrigins``.
     frameIntervalMs*: int
     displaySource*: DisplaySource
     initialDisplaySource*: InitialDisplaySource
@@ -69,28 +75,11 @@ type
 
   TerminalBridgeServer* = ref object
     cfg: TerminalBridgeConfig
-    httpServer: AsyncHttpServer
-    listening: bool
+    server: Server
 
   ConnectionState = ref object
     closed: bool
     lastManifestKey: string
-
-proc computeAcceptKey(clientKey: string): string =
-  let combined = clientKey & WebSocketGuid
-  {.push warning[Deprecated]: off.}
-  let digest = sha1Mod.secureHash(combined)
-  let bytes = sha1Mod.Sha1Digest(digest)
-  {.pop.}
-  var raw = newString(20)
-  for i in 0 ..< 20: raw[i] = char(bytes[i])
-  encode(raw)
-
-proc readHeader(headers: HttpHeaders; key: string): string =
-  if headers.hasKey(key):
-    result = $headers[key]
-  else:
-    result = ""
 
 proc sendWsBinary(client: AsyncSocket; payload: string) {.async.} =
   let frame = encodeWsBinaryFrame(payload)
@@ -246,36 +235,30 @@ proc bridgeOnce(client: AsyncSocket;
   state.closed = true
   try: client.close() except CatchableError: discard
 
-proc handleWebSocketUpgrade(req: Request;
-                            cfg: TerminalBridgeConfig) {.async.} =
-  let key = readHeader(req.headers, "Sec-WebSocket-Key")
-  if key.len == 0:
-    await req.respond(Http400, "missing Sec-WebSocket-Key")
-    return
-  let accept = computeAcceptKey(key.strip())
-  let resp = "HTTP/1.1 101 Switching Protocols\r\n" &
-             "Upgrade: websocket\r\n" &
-             "Connection: Upgrade\r\n" &
-             "Sec-WebSocket-Accept: " & accept & "\r\n\r\n"
-  await req.client.send(resp)
-  await bridgeOnce(req.client, cfg)
-
-proc handler(req: Request; cfg: TerminalBridgeConfig) {.async.} =
-  let upgrade = readHeader(req.headers, "Upgrade")
-  if upgrade.toLowerAscii == "websocket":
-    await handleWebSocketUpgrade(req, cfg)
-  else:
-    # No static directory served by the new TUI launcher — the editor
-    # vendors xterm.js itself and the WS proxy is the only surface the
-    # browser uses. Returning a tiny 200 page is sufficient for
-    # liveness probes.
-    let body = "isonim-examples-tui-term: WS-only bridge.\n"
-    var headers = newHttpHeaders([("Content-Type", "text/plain; charset=utf-8")])
-    await req.respond(Http200, body, headers)
+const LivenessPage = "isonim-examples-tui-term: WS-only bridge.\n"
+  ## The answer to `GET /`, for liveness probes. No static directory is
+  ## served — the editor vendors xterm.js itself and the WS proxy is the
+  ## only surface the browser uses.
 
 proc newTerminalBridgeServer*(cfg: TerminalBridgeConfig):
                               TerminalBridgeServer =
-  TerminalBridgeServer(cfg: cfg, httpServer: newAsyncHttpServer())
+  ## Mints the bridge's launch token (`launchToken`).
+  let onConnection = proc (client: AsyncSocket): Future[void] {.closure,
+                                                                gcsafe.} =
+    bridgeOnce(client, cfg)
+  TerminalBridgeServer(cfg: cfg, server: newServer(ServeConfig(
+    port: cfg.port,
+    address: DefaultAddress,
+    allowedOrigins: cfg.allowedOrigins,
+    staticFiles: @[StaticFile(path: "/index.html",
+                              mime: "text/plain; charset=utf-8",
+                              body: LivenessPage)],
+    onConnection: onConnection)))
+
+proc launchToken*(s: TerminalBridgeServer): string =
+  ## The token every WebSocket upgrade must offer. Hand it only to the
+  ## bridge's client, and do not log it.
+  s.server.launchToken()
 
 proc listen*(s: TerminalBridgeServer) =
   ## Bind and listen on loopback, without accepting yet. Idempotent.
@@ -283,32 +266,21 @@ proc listen*(s: TerminalBridgeServer) =
   ## The address is fixed to isonim-tui-serve's `DefaultAddress`
   ## (`127.0.0.1`) rather than configurable: this bridge has no
   ## authentication check, and listening on other interfaces requires one.
-  ## Passing no address to `asynchttpserver` would bind every interface.
-  if s.listening:
-    return
-  s.httpServer.listen(s.cfg.port, DefaultAddress)
-  s.listening = true
+  s.server.listen()
 
 proc boundAddress*(s: TerminalBridgeServer): string =
   ## The address the listening socket is bound to, read back from the
   ## socket (`getsockname`). Before `listen` it is the empty string.
-  if not s.listening:
-    return ""
-  # `asynchttpserver` keeps its socket private and offers only `getPort`.
-  privateAccess(AsyncHttpServer)
-  result = getLocalAddr(s.httpServer.socket)[0]
+  s.server.boundAddress()
 
 proc boundPort*(s: TerminalBridgeServer): Port =
   ## The port actually bound (meaningful for `Port(0)`); the configured
   ## port before `listen`.
-  if not s.listening: s.cfg.port else: s.httpServer.getPort()
+  s.server.boundPort()
 
 proc acceptLoop*(s: TerminalBridgeServer) {.async.} =
   ## Accept forever. `listen` must have been called.
-  proc cb(req: Request) {.async.} =
-    await handler(req, s.cfg)
-  while true:
-    await s.httpServer.acceptRequest(cb)
+  await s.server.acceptLoop()
 
 proc serve*(s: TerminalBridgeServer) {.async.} =
   ## `listen` on loopback, then `acceptLoop`.
@@ -317,8 +289,6 @@ proc serve*(s: TerminalBridgeServer) {.async.} =
 
 proc close*(s: TerminalBridgeServer) =
   ## Stop listening; open connections are owned by their own futures.
-  if s.listening:
-    s.httpServer.close()
-    s.listening = false
+  s.server.close()
 
 proc port*(s: TerminalBridgeServer): Port = s.cfg.port

@@ -41,6 +41,15 @@ import net from "net";
 import zlib from "zlib";
 import { loadPlaywright } from "./browser-playwright.mjs";
 
+// The tui-term launcher writes its launch token here (`--token-file`), in a
+// directory only this user can read, and editor-server.mjs reads it on each
+// `/tui-bridge` upgrade (`ISONIM_TUI_TERM_TOKEN_FILE`). One per run.
+const TUI_TERM_TOKEN_DIR = mkdtempSync(join(tmpdir(), "isonim-tui-term-token-"));
+const TUI_TERM_TOKEN_FILE = join(TUI_TERM_TOKEN_DIR, "tui-term.token");
+process.on("exit", () => {
+  rmSync(TUI_TERM_TOKEN_DIR, { recursive: true, force: true });
+});
+
 const execAsync = promisify(exec);
 
 const __dirname = dirname(fileURLToPath(import.meta.url));
@@ -2160,6 +2169,15 @@ async function startLauncher(backend, projectRoot, opts = {}) {
     "--demo=" + demo,
     "--fps", "8",
   ];
+  // The tui-term launcher requires its launch token on every upgrade, and
+  // takes upgrades from the editor page proxied through editor-server.mjs.
+  // (Both the `tui` and the `tui-term` cells run that binary.)
+  if (spec.bin === "isonim-examples-tui-term") {
+    args.push("--token-file", TUI_TERM_TOKEN_FILE);
+    for (const host of ["127.0.0.1", "localhost"]) {
+      args.push("--allowed-origin", `http://${host}:${opts.editorPort}`);
+    }
+  }
   // No-stretch rule: pass through the per-backend pixel size so the
   // launcher emits frames at the size we want the editor to render
   // 1:1 (the canvas-mount CSS no longer scales the canvas). Skipped
@@ -2807,6 +2825,7 @@ async function main() {
             ...process.env,
             PORT: String(port),
             EDITOR_STATIC_ROOT: editorDir,
+            ISONIM_TUI_TERM_TOKEN_FILE: TUI_TERM_TOKEN_FILE,
             ...(daemonState
               ? { ISONIM_REVIEW_API_FOR_SCREENSHOTS: daemonState.apiBaseUrl }
               : {}),
@@ -2927,7 +2946,9 @@ async function main() {
         const launcherState = {}; // backend -> { ok, proc?, reason? }
         const groupProcs = [];
         for (const b of backendsNeeded) {
-          const r = await startLauncher(b, projectRoot, { demo: demoSlug });
+          const r = await startLauncher(b, projectRoot, {
+            demo: demoSlug, editorPort: port,
+          });
           launcherState[b] = r;
           if (r.ok) {
             launcherProcs.push(r.proc);

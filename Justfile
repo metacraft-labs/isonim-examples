@@ -410,20 +410,23 @@ editor-build:
                 build/editor/vendor/MANIFEST.txt
     @echo "Built: build/editor/ - open build/editor/index.html"
 
-# Serve the editor at http://localhost:8091, proxying /bridge/<backend>
-# WebSocket connections to the per-backend launcher ports. Same-origin
-# proxying lets a remote browser reach the launchers through one port
-# without exposing 8102-8106 directly.
+# Serve the editor at http://127.0.0.1:8091, proxying /bridge/<backend>
+# WebSocket connections to the per-backend launcher ports. The server
+# listens on loopback only; from another machine, reach it through
+# `ssh -L 8091:127.0.0.1:8091 <host>`. The tui-term preview needs the
+# launcher's token file in ISONIM_TUI_TERM_TOKEN_FILE (`editor-serve-all`
+# sets it up).
 editor-serve: editor-build build-backends
-    @echo "Serving editor on http://0.0.0.0:8091 (with /bridge/* WS proxy)"
+    @echo "Serving editor on http://127.0.0.1:8091 (with /bridge/* WS proxy)"
     node tools/editor-server.mjs
 
 # Like `editor-serve` but also background-starts the per-backend
 # launcher subprocesses so the live preview pane actually streams
 # frames. Without the launchers, the editor's `/bridge/<backend>` WS
 # proxy connects to a port with no listener and the preview renders
-# black. The launchers bind to 127.0.0.1; the editor-server.mjs proxy
-# is the only LAN-facing listener.
+# black. The launchers and the editor-server.mjs proxy all bind to
+# 127.0.0.1. The tui-term launcher writes its launch token to a file in a
+# private temporary directory, and the proxy reads it from there.
 #
 # Cocoa launcher runs only on macOS; iOS/Android launchers are skipped
 # unconditionally (no simulator/device wiring). Ctrl-C in the editor
@@ -431,8 +434,13 @@ editor-serve: editor-build build-backends
 editor-serve-all: editor-build build-backends
     @echo "Starting per-backend launchers + editor-server.mjs (Ctrl-C to stop all)"
     @set -euo pipefail; \
-     trap 'kill 0 2>/dev/null; wait 2>/dev/null' EXIT INT TERM; \
+     tokdir=$(mktemp -d); \
+     trap 'kill 0 2>/dev/null; wait 2>/dev/null; rm -rf "$tokdir"' EXIT INT TERM; \
+     export ISONIM_TUI_TERM_TOKEN_FILE="$tokdir/tui-term.token"; \
      build/backends/isonim-examples-tui-term --port 8112 \
+       --token-file "$ISONIM_TUI_TERM_TOKEN_FILE" \
+       --allowed-origin http://127.0.0.1:8091 \
+       --allowed-origin http://localhost:8091 \
        > /tmp/isonim-launcher-tui-term.log 2>&1 & \
      build/backends/isonim-examples-gpui --port 8103 --demo task \
        > /tmp/isonim-launcher-gpui.log 2>&1 & \

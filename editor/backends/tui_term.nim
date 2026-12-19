@@ -23,6 +23,18 @@
 ##   --rows <int>     terminal rows (default 24)
 ##   --fps <int>      frame tick rate in Hz (default 12)
 ##   --backend <id>   accepted for forward-compat (default "tui-term")
+##   --token-file [path]
+##                    write the bridge's launch token to <path> (mode 0600;
+##                    removed when the launcher ends), before the listening
+##                    line. Without a path:
+##                    $XDG_RUNTIME_DIR/isonim-examples-tui-term-<pid>.token.
+##                    Every WebSocket client must offer the token (see
+##                    ``tui_term_bridge``); without this flag no client can
+##                    be given it.
+##   --allowed-origin <origin>
+##                    accept WebSocket upgrades from this page origin too
+##                    (repeatable): the origin of an editor whose proxy
+##                    forwards the browser's upgrade here.
 
 import std/[asyncdispatch, json, os, strutils, tables]
 
@@ -81,6 +93,9 @@ type
     fps: int
     demo: string
     backend: string
+    tokenFile: string
+    wantTokenFile: bool
+    allowedOrigins: seq[string]
 
 proc parseArgs(): LauncherArgs =
   result = LauncherArgs(
@@ -104,6 +119,12 @@ proc parseArgs(): LauncherArgs =
       inc i; result.fps = parseInt(paramStr(i))
     of "--backend":
       inc i; result.backend = paramStr(i)
+    of "--token-file":
+      result.wantTokenFile = true
+      if i < paramCount() and not paramStr(i + 1).startsWith("--"):
+        inc i; result.tokenFile = paramStr(i)
+    of "--allowed-origin":
+      inc i; result.allowedOrigins.add paramStr(i)
     else:
       if arg.startsWith("--demo="):
         result.demo = arg.substr(len("--demo="))
@@ -242,17 +263,36 @@ proc runTuiTerm(args: LauncherArgs) =
     let dispatch = newTuiStoryDispatchSink(mountFn, applyFn)
     let cfg = TerminalBridgeConfig(
       port: Port(args.port),
+      allowedOrigins: args.allowedOrigins,
       frameIntervalMs: max(1, 1000 div max(1, args.fps)),
       displaySource: displayProc,
       initialDisplaySource: initialDisplayProc,
       manifestSource: manifestProc,
       storyDispatch: dispatch)
     let server = newTerminalBridgeServer(cfg)
+    server.listen()
+    # The token file exists before the listening line is printed, so a
+    # supervisor that waits for that line can read it at once. Neither
+    # line carries the token.
+    var tokenFile = args.tokenFile
+    if args.wantTokenFile:
+      try:
+        if tokenFile.len == 0:
+          tokenFile = defaultLaunchTokenFile("isonim-examples-tui-term")
+        publishLaunchToken(tokenFile, server.launchToken())
+      except TokenFileError as e:
+        quit("isonim-examples-tui-term: " & e.msg, 1)
     echo "isonim-examples-tui-term backend=", args.backend,
       " demo=", args.demo,
-      " listening on http://127.0.0.1:", args.port,
+      " listening on http://127.0.0.1:", int(server.boundPort()),
       " (", args.cols, "x", args.rows, " cells @ ", args.fps, " fps)"
-    waitFor server.serve()
+    if tokenFile.len > 0:
+      echo "isonim-examples-tui-term launch token in ", tokenFile
+    flushFile(stdout)
+    try:
+      waitFor server.acceptLoop()
+    finally:
+      removeLaunchTokenFile()
     dispose()
 
 proc runDemoBridge*(backend: string) =
