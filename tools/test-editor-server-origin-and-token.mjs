@@ -37,6 +37,13 @@
 //   9. An `/api/` request reaches the daemon without the browser's
 //      `Origin`: the proxy has checked it, and the daemon refuses any
 //      origin it was not told to allow.
+//  10. Every `/api/` request reaches the daemon with the daemon's launch
+//      token (`X-IsoNim-Review-Token`) from its token file, read at each
+//      request, in place of any value the client sent.
+//      `ISONIM_REVIEW_TOKEN_FILE` names the file, else the daemon's default
+//      (`$XDG_RUNTIME_DIR/isonim-review/token-<daemon port>`). A token file
+//      that is missing, a symlink, not mode 0600 or holds anything but a
+//      token is a 502 that forwards nothing. Claim 4 covers this token too.
 //
 // Real subprocesses and real TCP; the "launchers" and the "daemon" are
 // capture servers that record what reaches them.
@@ -50,7 +57,7 @@ import { connect as netConnect } from 'node:net';
 import { networkInterfaces, tmpdir } from 'node:os';
 import { fileURLToPath } from 'node:url';
 import { dirname, join } from 'node:path';
-import { chmodSync, mkdtempSync, rmSync, symlinkSync, writeFileSync } from 'node:fs';
+import { chmodSync, mkdirSync, mkdtempSync, rmSync, symlinkSync, writeFileSync } from 'node:fs';
 import { randomBytes } from 'node:crypto';
 
 const SERVER = join(dirname(fileURLToPath(import.meta.url)), 'editor-server.mjs');
@@ -87,7 +94,11 @@ function startCaptureDaemon() {
   return new Promise((resolve) => {
     const seen = [];
     const server = createServer((req, res) => {
-      seen.push({ url: req.url, origin: req.headers.origin });
+      seen.push({
+        url: req.url,
+        origin: req.headers.origin,
+        token: req.headers['x-isonim-review-token'],
+      });
       res.writeHead(200, { 'content-type': 'text/plain' });
       res.end('daemon');
     });
@@ -210,12 +221,16 @@ const tokensUsed = [];
 const outputs = [];
 const replies = [];
 
-async function withSetup(fn, { tokenText } = {}) {
+async function withSetup(fn, { tokenText, env = {} } = {}) {
   const dir = mkdtempSync(join(tmpdir(), 'editor-server-token-'));
   const tokenFile = join(dir, 'tui-term.token');
   const token = newToken();
   tokensUsed.push(token);
   writeFileSync(tokenFile, tokenText ?? token + '\n', { mode: 0o600 });
+  const reviewTokenFile = join(dir, 'review.token');
+  const reviewToken = newToken();
+  tokensUsed.push(reviewToken);
+  writeFileSync(reviewTokenFile, reviewToken + '\n', { mode: 0o600 });
   const term = await startCaptureLauncher();
   const gpui = await startCaptureLauncher();
   const daemon = await startCaptureDaemon();
@@ -223,6 +238,8 @@ async function withSetup(fn, { tokenText } = {}) {
     ISONIM_BRIDGE_PORTS: `tui-term=${term.port},gpui=${gpui.port}`,
     ISONIM_TUI_TERM_TOKEN_FILE: tokenFile,
     ISONIM_DAEMON_PORT: String(daemon.port),
+    ISONIM_REVIEW_TOKEN_FILE: reviewTokenFile,
+    ...(typeof env === 'function' ? env({ dir, daemon }) : env),
   });
   const own = `http://127.0.0.1:${server.port}`;
   const ask = async (...args) => {
@@ -232,7 +249,9 @@ async function withSetup(fn, { tokenText } = {}) {
   };
   try {
     assert.equal(server.exitCode, null, server.stderr);
-    await fn({ server, term, gpui, daemon, token, tokenFile, own, ask });
+    await fn({
+      server, term, gpui, daemon, token, tokenFile, reviewToken, reviewTokenFile, dir, own, ask,
+    });
   } finally {
     await server.stop();
     outputs.push(server.stdout, server.stderr);
@@ -489,6 +508,78 @@ for (const [label, tokenText] of [
       },
       { tokenText: tokenText ?? undefined },
     );
+  });
+}
+
+// An `/api/` request with `extra` header lines; the reply is recorded.
+async function api(port, method, extra = '') {
+  const reply = await request(port, { method, path: '/api/editor/state', extra });
+  replies.push(reply);
+  return reply;
+}
+
+test('an /api/ request carries the daemon token, read at each request', async () => {
+  await withSetup(async ({ server, daemon, reviewToken, reviewTokenFile }) => {
+    const clientToken = newToken();
+    tokensUsed.push(clientToken);
+    for (const method of ['GET', 'POST', 'OPTIONS']) {
+      for (const extra of ['', `X-IsoNim-Review-Token: ${clientToken}\r\n`,
+        `X-IsoNim-Review-Token: ${clientToken}\r\nX-IsoNim-Review-Token: ${clientToken}\r\n`]) {
+        assert.match(await api(server.port, method, extra), /^HTTP\/1\.1 200/);
+      }
+    }
+    await settle();
+    assert.deepEqual(daemon.seen.map((r) => r.token), Array(9).fill(reviewToken));
+    const next = newToken();
+    tokensUsed.push(next);
+    writeFileSync(reviewTokenFile, next + '\n', { mode: 0o600 });
+    assert.match(await api(server.port, 'GET'), /^HTTP\/1\.1 200/);
+    await settle();
+    assert.equal(daemon.seen.at(-1).token, next);
+  });
+});
+
+test('without ISONIM_REVIEW_TOKEN_FILE the daemon default path is read', async () => {
+  await withSetup(
+    async ({ server, daemon, dir }) => {
+      const runtime = join(dir, 'runtime', 'isonim-review');
+      mkdirSync(runtime, { recursive: true, mode: 0o700 });
+      const token = newToken();
+      tokensUsed.push(token);
+      writeFileSync(join(runtime, `token-${daemon.port}`), token + '\n', { mode: 0o600 });
+      assert.match(await api(server.port, 'GET'), /^HTTP\/1\.1 200/);
+      await settle();
+      assert.deepEqual(daemon.seen.map((r) => r.token), [token]);
+    },
+    { env: ({ dir }) => ({ ISONIM_REVIEW_TOKEN_FILE: '', XDG_RUNTIME_DIR: join(dir, 'runtime') }) },
+  );
+});
+
+for (const [label, prepare] of [
+  ['a missing daemon token file', (f) => rmSync(f)],
+  ['an empty daemon token file', (f) => writeFileSync(f, '', { mode: 0o600 })],
+  ['a daemon token file without a token', (f) => writeFileSync(f, 'hello\n', { mode: 0o600 })],
+  ['a daemon token in upper case', (f) => writeFileSync(f, 'AB'.repeat(32) + '\n', { mode: 0o600 })],
+  ['a daemon token file with two tokens', (f) =>
+    writeFileSync(f, 'ab'.repeat(32) + '\n' + 'ab'.repeat(32) + '\n', { mode: 0o600 })],
+  ['a daemon token file of mode 0644', (f) => chmodSync(f, 0o644)],
+  ['a daemon token file that is a symlink', (f) => {
+    const target = f + '.target';
+    writeFileSync(target, newToken() + '\n', { mode: 0o600 });
+    rmSync(f);
+    symlinkSync(target, f);
+  }],
+]) {
+  test(`${label} is a 502 that forwards nothing`, async () => {
+    await withSetup(async ({ server, daemon, reviewToken, reviewTokenFile }) => {
+      prepare(reviewTokenFile);
+      for (const method of ['GET', 'POST', 'OPTIONS']) {
+        const reply = await api(server.port, method, `X-IsoNim-Review-Token: ${reviewToken}\r\n`);
+        assert.match(reply, /^HTTP\/1\.1 502/, reply);
+      }
+      await settle();
+      assert.equal(daemon.seen.length, 0);
+    });
   });
 }
 
