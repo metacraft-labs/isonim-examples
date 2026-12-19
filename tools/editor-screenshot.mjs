@@ -327,7 +327,11 @@ function dropDesignReviewDaemonState(state) {
   } catch { /* ignore */ }
 }
 
-export async function ensureDesignReviewDaemon() {
+// `allowedOrigins`: the page origins that call the daemon directly (the
+// editor server's, since `ISONIM_REVIEW_API_FOR_SCREENSHOTS` points the
+// page at the daemon). The daemon refuses any other `Origin`. Taken from
+// the first call, which starts the daemon.
+export async function ensureDesignReviewDaemon({ allowedOrigins = [] } = {}) {
   if (designReviewDaemonState) return designReviewDaemonState;
 
   if (!existsSync(ISONIM_REVIEW_CLI)) {
@@ -430,6 +434,7 @@ export async function ensureDesignReviewDaemon() {
         ISONIM_REVIEW_PGHOST: "127.0.0.1",
         ISONIM_REVIEW_PGPORT: String(pgPort),
         ISONIM_REVIEW_PORT: "0",
+        ISONIM_REVIEW_ALLOWED_ORIGINS: allowedOrigins.join(" "),
       },
       stdio: ["ignore", "ignore", "pipe"],
     },
@@ -2799,7 +2804,9 @@ async function main() {
     : selectedViews.some((v) => views[v].usesDesignReviewDaemon === true);
   if (needsDaemon) {
     console.log("==> Booting design-review daemon + PG (gallery views)...");
-    daemonState = await ensureDesignReviewDaemon();
+    daemonState = await ensureDesignReviewDaemon({
+      allowedOrigins: [`http://127.0.0.1:${port}`, `http://localhost:${port}`],
+    });
     console.log(
       `    daemon URL: ${daemonState.apiBaseUrl}, PG port: ${daemonState.pgPort}`,
     );

@@ -204,11 +204,15 @@ async function safePath(reqUrl) {
 // Proxy /api/* HTTP requests to the daemon. Streams request and
 // response bodies bidirectionally; preserves headers verbatim except
 // for `host`, which we rewrite to the daemon's address so the daemon
-// sees the request as local.
+// sees the request as local, and `origin`, which is dropped.
 function proxyToDaemon(req, res) {
   const headers = { ...req.headers };
   delete headers.host;
   headers.host = `${DAEMON_HOST}:${DAEMON_PORT}`;
+  // The browser's `Origin` was checked here (`refusedByOrigin`). The
+  // daemon admits only the origins it is told to and refuses any other, so
+  // it is not forwarded: to the daemon this is a same-host client.
+  delete headers.origin;
 
   const upstream = httpRequest(
     {
@@ -245,8 +249,9 @@ function proxyToDaemon(req, res) {
 // port (parsed via the READY handshake) — pointing the editor at it
 // directly means the editor's `daemon_discovery` fetches go straight
 // to that daemon (not through the proxy on this server). The daemon
-// already handles CORS preflight for /api/design-review/* so a cross-
-// port fetch works.
+// grants that cross-port fetch only to the origins its
+// `ISONIM_REVIEW_ALLOWED_ORIGINS` names, which editor-screenshot.mjs sets
+// to this server's origin.
 const REVIEW_API_OVERRIDE_FOR_SCREENSHOTS =
   process.env.ISONIM_REVIEW_API_FOR_SCREENSHOTS || "";
 
