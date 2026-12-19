@@ -238,6 +238,9 @@ the browser suite's config wire both ends.
 `node tools/test-editor-server-bridge-ports.mjs`,
 `node tools/test-editor-server-proxy.mjs` and
 `node tools/test-editor-server-origin-and-token.mjs` test the proxy.
+`node tools/test-review-daemon-token-scope.mjs` tests that the screenshot
+tool's browser contexts send the review daemon's launch token to the daemon
+only (`tools/review-daemon-token.mjs`).
 
 Per-backend dispatch convention: one launcher per Linux backend
 (`build/backends/isonim-examples-{web,tui,gpui,freya}`). Each

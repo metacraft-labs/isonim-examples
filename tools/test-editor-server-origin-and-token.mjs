@@ -44,6 +44,11 @@
 //      (`$XDG_RUNTIME_DIR/isonim-review/token-<daemon port>`). A token file
 //      that is missing, a symlink, not mode 0600 or holds anything but a
 //      token is a 502 that forwards nothing. Claim 4 covers this token too.
+//  11. An `ISONIM_DAEMON_HOST` that is not `localhost` or a loopback IP
+//      address as written gets no token: every `/api/` request is a 502 and
+//      nothing is forwarded. The test writes 127.0.0.1 as one number
+//      (`2130706433`) and as `127.1`, which reach the capture daemon, so a
+//      proxy that sent the token there would show.
 //
 // Real subprocesses and real TCP; the "launchers" and the "daemon" are
 // capture servers that record what reaches them.
@@ -580,6 +585,19 @@ for (const [label, prepare] of [
       await settle();
       assert.equal(daemon.seen.length, 0);
     });
+  });
+}
+
+for (const host of ['2130706433', '127.1']) {
+  test(`a daemon host of ${host} gets no token and nothing is forwarded`, async () => {
+    await withSetup(async ({ server, daemon }) => {
+      for (const method of ['GET', 'POST', 'OPTIONS']) {
+        const reply = await api(server.port, method);
+        assert.match(reply, /^HTTP\/1\.1 502/, reply);
+      }
+      await settle();
+      assert.equal(daemon.seen.length, 0);
+    }, { env: { ISONIM_DAEMON_HOST: host } });
   });
 }
 
