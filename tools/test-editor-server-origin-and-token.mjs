@@ -34,6 +34,9 @@
 //      origin, the one the page was asked for, and never a `Host` value.
 //   8. A token file that is a symlink or is not mode 0600 is a 502 that
 //      forwards nothing, as a malformed one is.
+//   9. An `/api/` request reaches the daemon without the browser's
+//      `Origin`: the proxy has checked it, and the daemon refuses any
+//      origin it was not told to allow.
 //
 // Real subprocesses and real TCP; the "launchers" and the "daemon" are
 // capture servers that record what reaches them.
@@ -320,6 +323,8 @@ test('an /api/ request from another origin is refused', async () => {
     assert.match(await apiGet(server.port, own), /^HTTP\/1\.1 200/);
     assert.match(await apiGet(server.port, undefined), /^HTTP\/1\.1 200/);
     assert.equal(daemon.seen.length, 2);
+    // The daemon is never handed the browser's Origin.
+    assert.deepEqual(daemon.seen.map((r) => r.origin), [undefined, undefined]);
   });
 });
 
