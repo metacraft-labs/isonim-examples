@@ -279,7 +279,7 @@ proc runTuiTerm(args: LauncherArgs) =
       try:
         if tokenFile.len == 0:
           tokenFile = defaultLaunchTokenFile("isonim-examples-tui-term")
-        publishLaunchToken(tokenFile, server.launchToken())
+        publishLaunchToken(tokenFile, server.launchToken(), onSignals = true)
       except TokenFileError as e:
         quit("isonim-examples-tui-term: " & e.msg, 1)
     echo "isonim-examples-tui-term backend=", args.backend,

@@ -16,12 +16,20 @@
 //  * Proxies WS upgrades on `/bridge/<backend>` to the matching launcher
 //    listening on 127.0.0.1:<port>. The path-based URL means the browser
 //    always connects to the same origin as the page; we tunnel inside.
+//  * Answers 421, before anything else, a request or upgrade whose `Host`
+//    is not exactly one of this server's own (`127.0.0.1:<port>` or
+//    `localhost:<port>`, the bound port), or that carries no `Host` or more
+//    than one: a page that reached this port under another name is not
+//    this server's page.
 //  * Refuses, with 403, a WebSocket upgrade whose `Origin` is not exactly
 //    this server's own (`http://127.0.0.1:<port>` or
-//    `http://localhost:<port>`, the bound port), a missing `Origin`
-//    included, and an `/api/` request that carries any other `Origin`: the
-//    proxy serves its own page only. A browser sends `Origin` on every
-//    WebSocket handshake.
+//    `http://localhost:<port>`), a missing `Origin` included, and any other
+//    request that carries another `Origin` and is an `/api/` request or
+//    uses a method other than GET and HEAD: the proxy serves its own page
+//    only. A browser sends `Origin` on every WebSocket handshake and on
+//    every cross-origin request that is not a GET or HEAD.
+//  * Builds the index page's `isonim-review-api` meta tag from its own
+//    origin, HTML-escaped, never from the request's `Host`.
 //  * Adds the tui-term launcher's launch token to the upgrade it forwards
 //    on `/tui-bridge`: the launcher refuses an upgrade without it. The
 //    token is read, at each upgrade, from the file the launcher wrote with
@@ -34,7 +42,7 @@
 import { createServer, request as httpRequest } from 'node:http';
 import { connect as tcpConnect } from 'node:net';
 import { readFile, stat } from 'node:fs/promises';
-import { readFileSync } from 'node:fs';
+import { closeSync, constants as fsConstants, fstatSync, openSync, readSync } from 'node:fs';
 import { fileURLToPath } from 'node:url';
 import { dirname, join, normalize, sep } from 'node:path';
 
@@ -242,33 +250,92 @@ function proxyToDaemon(req, res) {
 const REVIEW_API_OVERRIDE_FOR_SCREENSHOTS =
   process.env.ISONIM_REVIEW_API_FOR_SCREENSHOTS || "";
 
-function injectDaemonMeta(html, host) {
+function escapeAttribute(text) {
+  return text
+    .replace(/&/g, '&amp;')
+    .replace(/"/g, '&quot;')
+    .replace(/'/g, '&#39;')
+    .replace(/</g, '&lt;')
+    .replace(/>/g, '&gt;');
+}
+
+// `origin` is one of this server's own origins (`ownOriginFor`), never a
+// value read from the request.
+function injectDaemonMeta(html, origin) {
   const apiBase =
     REVIEW_API_OVERRIDE_FOR_SCREENSHOTS.length > 0
       ? REVIEW_API_OVERRIDE_FOR_SCREENSHOTS
-      : `http://${host}`;
-  const tag = `<meta name="isonim-review-api" content="${apiBase}">`;
+      : origin;
+  const tag = `<meta name="isonim-review-api" content="${escapeAttribute(apiBase)}">`;
   return html.replace(/<head>/i, `<head>\n    ${tag}`);
 }
 
-// This server's own origins, once it is bound: the loopback spellings of
-// the bound port. An exact string match, no prefix or case folding.
+// This server's own hosts and origins, once it is bound: the loopback
+// spellings of the bound port. An origin is an exact string match, no
+// prefix or case folding; a host compares without letter case, as host
+// names do.
+let ownHosts = new Set();
 let ownOrigins = new Set();
 
 function originIsOwn(origin) {
   return typeof origin === 'string' && ownOrigins.has(origin);
 }
 
+// The request's `Host`, lowercased, when it is exactly one of this server's
+// own and sent once; `null` otherwise. Node keeps only the first of several
+// `Host` lines in `req.headers`, so they are counted in `rawHeaders`.
+function ownHostOf(req) {
+  let count = 0;
+  for (let i = 0; i < req.rawHeaders.length; i += 2) {
+    if (req.rawHeaders[i].toLowerCase() === 'host') count += 1;
+  }
+  if (count !== 1 || typeof req.headers.host !== 'string') return null;
+  const host = req.headers.host.toLowerCase();
+  return ownHosts.has(host) ? host : null;
+}
+
+// The own origin a request with own host `host` was made to.
+function ownOriginFor(host) {
+  return `http://${host}`;
+}
+
+// A request this server refuses because of its `Origin`: see the header.
+function refusedByOrigin(req, url) {
+  const origin = req.headers.origin;
+  if (origin === undefined) return false;
+  const reads = req.method === 'GET' || req.method === 'HEAD';
+  if (reads && !url.startsWith('/api/')) return false;
+  return !originIsOwn(origin);
+}
+
 // The tui-term launcher's token, read now from its token file: 64 lowercase
 // hex digits and a newline. `null` when the file is unset, missing or holds
 // anything else; the caller answers 502 without saying more.
+// The file must be a regular file, not a symlink (opened with
+// `O_NOFOLLOW`), owned by this user and of mode 0600, as the launcher
+// writes it; anything else is refused the same way.
 function readTuiTermToken() {
   if (TUI_TERM_TOKEN_FILE === '') return null;
-  let text;
+  let fd;
   try {
-    text = readFileSync(TUI_TERM_TOKEN_FILE, 'utf8');
+    fd = openSync(
+      TUI_TERM_TOKEN_FILE,
+      fsConstants.O_RDONLY | fsConstants.O_NOFOLLOW | fsConstants.O_NONBLOCK | fsConstants.O_NOCTTY,
+    );
   } catch {
     return null;
+  }
+  let text;
+  try {
+    const st = fstatSync(fd);
+    if (!st.isFile() || st.uid !== process.getuid() || (st.mode & 0o777) !== 0o600) return null;
+    const buf = Buffer.alloc(128);
+    const n = readSync(fd, buf, 0, buf.length, 0);
+    text = buf.subarray(0, n).toString('latin1');
+  } catch {
+    return null;
+  } finally {
+    closeSync(fd);
   }
   const match = /^([0-9a-f]{64})\n$/.exec(text);
   return match ? match[1] : null;
@@ -287,14 +354,21 @@ function withLaunchToken(offered, token) {
 
 const server = createServer(async (req, res) => {
   const url = req.url || '/';
-  // Daemon HTTP API proxy — anything under /api/* goes to the daemon. A
-  // request another page's script sent carries that page's `Origin`.
+  // This server's own host only, before anything else: see the header.
+  const host = ownHostOf(req);
+  if (host === null) {
+    res.writeHead(421, { 'content-type': 'text/plain', connection: 'close' });
+    res.end('misdirected request: not this server\'s host');
+    return;
+  }
+  // A request another page's script sent carries that page's `Origin`.
+  if (refusedByOrigin(req, url)) {
+    res.writeHead(403, { 'content-type': 'text/plain' });
+    res.end('forbidden: foreign origin');
+    return;
+  }
+  // Daemon HTTP API proxy — anything under /api/* goes to the daemon.
   if (url.startsWith('/api/')) {
-    if (req.headers.origin !== undefined && !originIsOwn(req.headers.origin)) {
-      res.writeHead(403, { 'content-type': 'text/plain' });
-      res.end('forbidden: foreign origin');
-      return;
-    }
     proxyToDaemon(req, res);
     return;
   }
@@ -311,8 +385,7 @@ const server = createServer(async (req, res) => {
     // Inject the daemon meta tag into the index page so the editor
     // bundle's daemon discovery resolves to this same-origin server.
     if (full.endsWith('index.html')) {
-      const host = req.headers.host || `${DAEMON_HOST}:${PORT}`;
-      body = Buffer.from(injectDaemonMeta(body.toString('utf-8'), host), 'utf-8');
+      body = Buffer.from(injectDaemonMeta(body.toString('utf-8'), ownOriginFor(host)), 'utf-8');
     }
     res.writeHead(200, {
       'content-type': contentType,
@@ -326,7 +399,16 @@ const server = createServer(async (req, res) => {
 });
 
 server.on('upgrade', (req, clientSocket, head) => {
-  // Same origin only, before any routing: see the header.
+  // This server's own host and origin only, before any routing: see the
+  // header.
+  if (ownHostOf(req) === null) {
+    clientSocket.write(
+      'HTTP/1.1 421 Misdirected Request\r\nContent-Type: text/plain\r\n' +
+        'Connection: close\r\n\r\nmisdirected request: not this server\'s host',
+    );
+    clientSocket.destroy();
+    return;
+  }
   if (!originIsOwn(req.headers.origin)) {
     clientSocket.write(
       'HTTP/1.1 403 Forbidden\r\nContent-Type: text/plain\r\n' +
@@ -421,10 +503,8 @@ server.on('upgrade', (req, clientSocket, head) => {
 server.listen(PORT, HOST, () => {
   // Read back from the socket, so the line states the bind that happened.
   const bound = server.address();
-  ownOrigins = new Set([
-    `http://127.0.0.1:${bound.port}`,
-    `http://localhost:${bound.port}`,
-  ]);
+  ownHosts = new Set([`127.0.0.1:${bound.port}`, `localhost:${bound.port}`]);
+  ownOrigins = new Set([...ownHosts].map(ownOriginFor));
   console.log(
     `[editor-server] serving ${ROOT} on http://${bound.address}:${bound.port}`,
   );

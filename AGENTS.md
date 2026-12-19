@@ -213,10 +213,16 @@ server.
 
 The editor server listens on 127.0.0.1 only (`EDITOR_SERVER_HOST` may
 name nothing else); from another machine, reach it through
-`ssh -L 8091:127.0.0.1:8091 <host>`. It forwards a WebSocket upgrade only
-when its `Origin` is exactly its own, `http://127.0.0.1:<port>` or
-`http://localhost:<port>`, and refuses an `/api/` request from any other
-origin: it serves its own page only.
+`ssh -L 8091:127.0.0.1:8091 <host>`. It serves its own page only. Every
+request and upgrade must name its own host, `127.0.0.1:<port>` or
+`localhost:<port>`, in a single `Host` header, or it is answered `421`
+before anything else. It forwards a WebSocket upgrade only when its
+`Origin` is exactly its own, `http://127.0.0.1:<port>` or
+`http://localhost:<port>`, and refuses (`403`) an `/api/` request, or any
+request other than GET and HEAD, that carries another `Origin`. The page's
+`isonim-review-api` meta tag names the origin the page was asked for, one
+of those two, HTML-escaped. The tui-term token file must be a regular
+file of this user of mode 0600, not a symlink.
 
 The tui-term launcher (`isonim-examples-tui-term`) is isonim-tui-serve's
 server with an in-process connection hook, so every upgrade must present
