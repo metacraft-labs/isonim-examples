@@ -56,17 +56,18 @@ when isMainModule:
   when defined(gpuiGui):
     import isonim_gpui/window
     createRoot proc(dispose: proc()) =
-      let appVm = newTaskAppVM()
+      let appVm = newTaskAppVM(newTaskStore())
       let root = runTaskApp(appVm)
       discard root
       var win = createWindow("Task Manager - IsoNim GPUI", 800.0, 600.0)
       discard win.show()
       echo "Window mode placeholder (event loop not yet wired; ",
-           "see RS-M2 for the streaming bridge)."
+           "the editor's GPUI launcher, built by `just build-backends`, ",
+           "streams this demo's frames)."
       dispose()
   else:
     createRoot proc(dispose: proc()) =
-      let appVm = newTaskAppVM()
+      let appVm = newTaskAppVM(newTaskStore())
       let root = runTaskApp(appVm)
       echo "Task app GPUI mounted; root.childCount=", childCount(root)
       appVm.setInputText("first")

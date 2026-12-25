@@ -74,7 +74,7 @@ when defined(android) or defined(mockJni):
 
     createRoot proc(dispose: proc()) =
       let catalog = buildDemoSettingsCatalog()
-      let settingsVm = newSettingsVM(catalog)
+      let settingsVm = newSettingsVM(newSettingsStore(catalog), catalog)
       let root = runSettingsApp(settingsVm)
       let r = AndroidRenderer()
       echo "Settings app Android mounted; root.childCount=",

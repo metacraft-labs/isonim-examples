@@ -27,7 +27,7 @@ const RepoRoot = currentSourcePath().parentDir.parentDir
 # Story catalog
 # ---------------------------------------------------------------------------
 
-suite "EX-M14: demoStoryGroups catalog":
+suite "demoStoryGroups catalog":
   let groups = buildDemoStoryGroups()
 
   test "catalog is non-empty and spans both demo apps":
@@ -107,7 +107,7 @@ suite "EX-M14: demoStoryGroups catalog":
 # Editor workspace
 # ---------------------------------------------------------------------------
 
-suite "EX-M14: newDemoEditorWorkspace":
+suite "newDemoEditorWorkspace":
   test "workspace defaults to pbWeb with read-only permissions":
     let ws = newDemoEditorWorkspace()
     check ws.platform == pbWeb
@@ -174,7 +174,7 @@ suite "EX-M14: newDemoEditorWorkspace":
 # BackendBinaryRegistry
 # ---------------------------------------------------------------------------
 
-suite "EX-M14: newDemoBackendRegistry":
+suite "newDemoBackendRegistry":
   test "registers exactly Web / TUI / GPUI / Freya plus host-specific extras":
     let reg = newDemoBackendRegistry("/tmp/isonim-examples-build")
     check reg.binaryFor(pbWeb).isSome

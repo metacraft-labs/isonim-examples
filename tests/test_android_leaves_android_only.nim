@@ -54,7 +54,7 @@ when defined(android):
   # Composition root — drags in the leaves + the Layer-2 view template.
   import task_app/main_android as android_app
 
-  suite "EX-M6: Android leaves drive the canonical core through real JNI":
+  suite "Android leaves drive the canonical core through real JNI":
 
     test "scripted scenario: add 3, toggle 1, filter switches stay consistent":
       let vm = newTaskAppVM()
@@ -154,7 +154,7 @@ when defined(android):
       check "(no tasks yet)" in r.treeTextContent(placeholder)
 
 else:
-  suite "EX-M6: Android leaves android-only test (skipped on Linux)":
+  suite "Android leaves android-only test (skipped on Linux)":
     test "Linux skip stub — see test_android_leaves_compile.nim for the gate":
       ## On Linux the Android composition root collapses to an empty
       ## `when defined(android)` block (`task_app/main_android.nim`),

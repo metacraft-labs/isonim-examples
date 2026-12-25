@@ -22,11 +22,12 @@
 ## available on both POSIX host toolchains.
 
 when defined(macosx) or defined(linux):
-  import std/[json, osproc, streams, strutils]
+  import std/[json, strutils]
 
   import isonim_render_serve
   import isonim_render_serve/adapters/android_adapter
 
+  import editor/backends/adb_exec
   import editor/backends/common
 
   when defined(mockJni):
@@ -37,7 +38,6 @@ when defined(macosx) or defined(linux):
     import task_app/core/vm as task_vm
     import task_app/main_android as task_android
     import settings_app/core/vm as settings_vm
-    import settings_app/core/demo_catalog
     import settings_app/main_android as settings_android
 
     import editor/backends/story_dispatch_demo
@@ -45,7 +45,6 @@ when defined(macosx) or defined(linux):
   const
     DefaultWidth = 800
     DefaultHeight = 600
-    AdbBin = "adb"
 
   type
     AdbScreencapFrameSource* = ref object
@@ -57,22 +56,6 @@ when defined(macosx) or defined(linux):
                                    deviceSerial = ""): AdbScreencapFrameSource =
     AdbScreencapFrameSource(width: width, height: height,
                             deviceSerial: deviceSerial)
-
-  proc runAdb(args: openArray[string]; stdoutBin = true): tuple[output: string, code: int] =
-    var argv = newSeq[string]()
-    for a in args: argv.add(a)
-    let p = startProcess(AdbBin, args = argv,
-                         options = {poUsePath, poStdErrToStdOut})
-    defer: p.close()
-    let s = p.outputStream()
-    var buf = newStringOfCap(8 * 1024 * 1024)
-    var chunk = newString(64 * 1024)
-    while true:
-      let n = s.readData(addr chunk[0], chunk.len)
-      if n <= 0: break
-      buf.add(chunk[0 ..< n])
-    discard p.waitForExit()
-    (buf, p.peekExitCode())
 
   proc parseLEUInt32(s: string; offset: int): uint32 =
     uint32(s[offset].byte) or
@@ -87,10 +70,10 @@ when defined(macosx) or defined(linux):
       args.add src.deviceSerial
     args.add "exec-out"
     args.add "screencap"
-    let (raw, code) = runAdb(args, stdoutBin = true)
+    let (raw, code) = runAdb(args)
     if code != 0 or raw.len < 12:
       raise newException(IOError,
-        "EX-M21: `adb exec-out screencap` failed (exit=" & $code &
+        "screencap failed: `adb exec-out screencap` (exit=" & $code &
         "; payload=" & $raw.len & " bytes). Ensure a device is " &
         "attached and the nimexamples Activity is foregrounded.")
     let w0 = int(parseLEUInt32(raw, 0))
@@ -100,12 +83,12 @@ when defined(macosx) or defined(linux):
     let headerLen = if withColorspace: 16 else: 12
     if raw.len != headerLen + w0 * h0 * 4:
       raise newException(IOError,
-        "EX-M21: screencap payload length mismatch (got " &
+        "screencap failed: payload length mismatch (got " &
         $raw.len & " bytes; expected " & $(headerLen + w0 * h0 * 4) &
         " for " & $w0 & "x" & $h0 & " header).")
     if format != 1:
       raise newException(IOError,
-        "EX-M21: unexpected pixel format " & $format & " from screencap " &
+        "screencap failed: unexpected pixel format " & $format & " from screencap " &
         "(expected 1 = RGBA_8888). The device may not be returning RGBA " &
         "frames; check `adb shell getprop ro.build.version.sdk` and the " &
         "device's display config.")
@@ -159,7 +142,7 @@ when defined(macosx) or defined(linux):
     # fresh process that picks up the new `--es demo` extra at onCreate.
     let (stopOutput, stopCode) = runAdb(@[
       "shell", "am", "force-stop", pkg,
-    ], stdoutBin = false)
+    ])
     if stopCode != 0:
       echo "Warning: `adb shell am force-stop` exited ", stopCode, " — output:"
       echo stopOutput
@@ -167,7 +150,7 @@ when defined(macosx) or defined(linux):
       "shell", "am", "start",
       "-n", pkg & "/" & activity,
       "--es", "demo", demo,
-    ], stdoutBin = false)
+    ])
     if code != 0:
       echo "Warning: `adb shell am start` exited ", code, " — output:"
       echo output
@@ -184,12 +167,10 @@ when defined(macosx) or defined(linux):
         var settingsAppVm: SettingsVM
         case cfg.demo
         of "settings":
-          let catalog = buildDemoSettingsCatalog()
-          settingsAppVm = newSettingsVM(catalog)
+          settingsAppVm = newLauncherSettingsVM()
           mockRoot = settings_android.buildSettingsApp(mockR, settingsAppVm)
         else:
-          taskAppVm = newTaskAppVM()
-          seedTaskInboxDefaults(taskAppVm)
+          taskAppVm = newLauncherTaskVM()
           mockRoot = task_android.buildTaskApp(mockR, taskAppVm)
 
         var dynamicW = w

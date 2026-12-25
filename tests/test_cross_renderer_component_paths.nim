@@ -34,10 +34,13 @@
 ## to the launcher, NOT a test fixture.
 
 import std/[asyncdispatch, asyncnet, json, nativesockets, net,
-            os, osproc, random, sets, strutils, times, unittest]
+            os, osproc, random, sets, strutils, tempfiles, times, unittest]
 
 import isonim_render_serve
-import ./helpers/ws_client
+from isonim_tui_serve import launchTokenProtocolHeader, LaunchTokenBytes
+
+import ./helpers/adb_devices
+import ./helpers/ws_handshake
 import isonim_tui_serve/packet as tui_packet
 
 const ManifestDeadlineMs = 1500
@@ -46,21 +49,27 @@ const ManifestDeadlineMs = 1500
 # WS client helpers (same shape as the per-renderer launcher tests).
 # ---------------------------------------------------------------------------
 
+proc recvSome(fd: AsyncFD; size: int): Future[string] {.async.} =
+  var buf = newString(size)
+  let n = await asyncdispatch.recvInto(fd, addr buf[0], size)
+  if n <= 0: return ""
+  buf.setLen(n)
+  result = buf
+
+proc connectWs(port: int; token = ""): Future[AsyncSocket] {.async.} =
+  ## `token`: the tui-term launcher's launch token, offered as its
+  ## subprotocol; the F/M/I launchers take none.
+  let sock = newAsyncSocket()
+  await sock.connect("127.0.0.1", Port(port))
+  await handshake(sock, "127.0.0.1", port,
+                  if token.len > 0: launchTokenProtocolHeader(token) else: "")
+  result = sock
+
 type DecState = ref object
   dec: WsFrameDecoder
 
 proc newDecState(): DecState =
   DecState(dec: initWsFrameDecoder())
-
-proc connectWs(port: int): Future[tuple[sock: AsyncSocket;
-                                       dec: DecState]] {.async.} =
-  ## Open a WebSocket to the launcher bridge. The decoder comes back
-  ## already holding the frame bytes that arrived together with the
-  ## upgrade response (see ``helpers/ws_client``).
-  let (sock, early) = await connectWsRaw(port)
-  let dec = newDecState()
-  dec.dec.feed(early)
-  result = (sock: sock, dec: dec)
 
 proc recvOnePacket(sock: AsyncSocket; state: DecState):
                    Future[string] {.async.} =
@@ -72,6 +81,21 @@ proc recvOnePacket(sock: AsyncSocket; state: DecState):
     state.dec.feed(chunk)
     msg = state.dec.popMessage()
   if msg.complete: return msg.payload
+  result = ""
+
+proc recvOnePacketBy(sock: AsyncSocket; state: DecState;
+                     deadline: float): Future[string] {.async.} =
+  ## `recvOnePacket`, giving up at `deadline` (an `epochTime`) with "".
+  ## The callers wait for a manifest until a deadline, but check it only
+  ## between packets, and a launcher with nothing new to show sends
+  ## nothing: the D/M/P launcher sends no packet at all while its screen
+  ## and element tree stay the same. Without the timeout such a wait blocks
+  ## for as long as the launcher runs instead of failing at its deadline.
+  let remainingMs = int((deadline - epochTime()) * 1000.0)
+  if remainingMs <= 0: return ""
+  let packet = recvOnePacket(sock, state)
+  if await packet.withTimeout(remainingMs):
+    return packet.read()
   result = ""
 
 # ---------------------------------------------------------------------------
@@ -149,11 +173,33 @@ type
     process: Process
     port: int
     name: string
+    dir: string
+      ## The tui-term launcher's token file lives here; removed by `stop`.
+    token: string
+      ## The tui-term launcher's launch token; empty for the others.
+
+proc isTuiTerm(name: string): bool =
+  name == "tui-term"
+
+proc readTokenFile(path: string; deadlineMs: int): string =
+  ## The token, once the file holds all of it.
+  let deadline = epochTime() + (deadlineMs.float / 1000.0)
+  while epochTime() < deadline:
+    if fileExists(path):
+      let text = readFile(path)
+      if text.len == 2 * LaunchTokenBytes + 1 and text.endsWith("\n"):
+        return text.strip()
+    sleep(10)
+  raise newException(IOError, "no launch token in " & path)
 
 proc launch(name, envVar: string): Launcher =
   let bin = resolveLauncherBinary(envVar, name)
   let port = pickPort()
-  let args = @["--demo=tasks", "--port", $port, "--fps", "60"]
+  var args = @["--demo=tasks", "--port", $port, "--fps", "60"]
+  var dir = ""
+  if isTuiTerm(name):
+    dir = createTempDir("cross-renderer-", "")
+    args.add ["--token-file", dir / "launch.token"]
   let p = startProcess(bin, args = args,
                        options = {poStdErrToStdOut, poUsePath})
   if not waitForListen(port, deadlineMs = 4000):
@@ -162,12 +208,16 @@ proc launch(name, envVar: string): Launcher =
     raise newException(IOError,
       "launcher " & bin & " did not bind to 127.0.0.1:" & $port &
       " within 4s")
-  Launcher(process: p, port: port, name: name)
+  result = Launcher(process: p, port: port, name: name, dir: dir)
+  if isTuiTerm(name):
+    result.token = readTokenFile(dir / "launch.token", deadlineMs = 4000)
 
 proc stop(l: Launcher) =
   if l.process != nil and l.process.running:
     l.process.terminate()
     discard l.process.waitForExit(timeout = 2000)
+  if l.dir.len > 0:
+    removeDir(l.dir)
 
 type
   GenericBounds = object
@@ -182,9 +232,6 @@ type
                               ## (pixels for F/M/I, cells for D/M/P).
     boundsUnit: string        ## "pixels" or "cells".
     elements: seq[GenericEntry]
-
-proc isTuiTerm(name: string): bool =
-  name == "tui-term"
 
 proc toGeneric(m: ElementTreeManifest): GenericManifest =
   result = GenericManifest(
@@ -233,10 +280,11 @@ proc decodeDmpMetaBody(payload: string): string =
 
 proc fetchFirstManifestFmi(l: Launcher): GenericManifest =
   proc flow(): Future[GenericManifest] {.async.} =
-    let (sock, dec) = await connectWs(l.port)
+    let sock = await connectWs(l.port, l.token)
+    let dec = newDecState()
     let start = epochTime()
     while epochTime() - start < (ManifestDeadlineMs.float / 1000.0):
-      let payload = await recvOnePacket(sock, dec)
+      let payload = await recvOnePacketBy(sock, dec, start + ManifestDeadlineMs.float / 1000.0)
       if payload.len == 0: continue
       case payload[0]
       of 'M':
@@ -244,9 +292,9 @@ proc fetchFirstManifestFmi(l: Launcher): GenericManifest =
         if isonim_render_serve.isElementTreeBody(body):
           sock.close()
           return toGeneric(decodeElementTreeJson(body))
-      of 'F':
+      of 'F', 'W', 'V':
         doAssert false,
-          l.name & ": F packet arrived before the first element-tree manifest"
+          l.name & ": frame packet arrived before the first element-tree manifest"
       else: discard
     sock.close()
     raise newException(IOError,
@@ -255,10 +303,11 @@ proc fetchFirstManifestFmi(l: Launcher): GenericManifest =
 
 proc fetchFirstManifestDmp(l: Launcher): GenericManifest =
   proc flow(): Future[GenericManifest] {.async.} =
-    let (sock, dec) = await connectWs(l.port)
+    let sock = await connectWs(l.port, l.token)
+    let dec = newDecState()
     let start = epochTime()
     while epochTime() - start < (ManifestDeadlineMs.float / 1000.0):
-      let payload = await recvOnePacket(sock, dec)
+      let payload = await recvOnePacketBy(sock, dec, start + ManifestDeadlineMs.float / 1000.0)
       if payload.len == 0: continue
       case payload[0]
       of 'M':
@@ -315,10 +364,11 @@ proc sendDmpSelectStory(sock: AsyncSocket; body: string) {.async.} =
 proc fetchManifestAfterSelectStoryFmi(l: Launcher;
                                        storyId: string): GenericManifest =
   proc flow(): Future[GenericManifest] {.async.} =
-    let (sock, dec) = await connectWs(l.port)
+    let sock = await connectWs(l.port, l.token)
+    let dec = newDecState()
     let bootDeadline = epochTime() + (ManifestDeadlineMs.float / 1000.0)
     while epochTime() < bootDeadline:
-      let payload = await recvOnePacket(sock, dec)
+      let payload = await recvOnePacketBy(sock, dec, bootDeadline)
       if payload.len == 0: continue
       if payload[0] == 'M':
         let body = decodeFmiMetaBody(payload)
@@ -334,7 +384,7 @@ proc fetchManifestAfterSelectStoryFmi(l: Launcher;
     await sendInputPacket(sock, InputPacket(json: body))
     let selDeadline = epochTime() + 2.5
     while epochTime() < selDeadline:
-      let payload = await recvOnePacket(sock, dec)
+      let payload = await recvOnePacketBy(sock, dec, selDeadline)
       if payload.len == 0: continue
       if payload[0] == 'M':
         let body = decodeFmiMetaBody(payload)
@@ -349,10 +399,11 @@ proc fetchManifestAfterSelectStoryFmi(l: Launcher;
 proc fetchManifestAfterSelectStoryDmp(l: Launcher;
                                        storyId: string): GenericManifest =
   proc flow(): Future[GenericManifest] {.async.} =
-    let (sock, dec) = await connectWs(l.port)
+    let sock = await connectWs(l.port, l.token)
+    let dec = newDecState()
     let bootDeadline = epochTime() + (ManifestDeadlineMs.float / 1000.0)
     while epochTime() < bootDeadline:
-      let payload = await recvOnePacket(sock, dec)
+      let payload = await recvOnePacketBy(sock, dec, bootDeadline)
       if payload.len == 0: continue
       if payload[0] == 'M':
         let body = decodeDmpMetaBody(payload)
@@ -368,7 +419,7 @@ proc fetchManifestAfterSelectStoryDmp(l: Launcher;
     await sendDmpSelectStory(sock, pbody)
     let selDeadline = epochTime() + 2.5
     while epochTime() < selDeadline:
-      let payload = await recvOnePacket(sock, dec)
+      let payload = await recvOnePacketBy(sock, dec, selDeadline)
       if payload.len == 0: continue
       if payload[0] == 'M':
         let body = decodeDmpMetaBody(payload)
@@ -403,23 +454,7 @@ proc vectorSymbolPairSet(m: GenericManifest): HashSet[string] =
 # Suite
 # ---------------------------------------------------------------------------
 
-proc adbDeviceCount(): int =
-  ## Return the number of Android devices in `device`-state reported
-  ## by `adb devices`. Returns 0 if adb is missing on PATH or fails.
-  try:
-    let (output, code) = execCmdEx("adb devices")
-    if code != 0:
-      return 0
-    var devices = 0
-    for line in output.splitLines:
-      let parts = line.split()
-      if parts.len >= 2 and parts[1] == "device":
-        inc devices
-    devices
-  except CatchableError:
-    0
-
-suite "EX-M23b / RS-M11b + EX-M23c / RS-M11c: cross-renderer parity":
+suite "launcher element-tree cross-renderer parity":
 
   test "TUI / GPUI / Freya (+ Cocoa on macOS, + Android with device) manifests are set-identical":
     when defined(windows):
@@ -455,12 +490,11 @@ suite "EX-M23b / RS-M11b + EX-M23c / RS-M11c: cross-renderer parity":
         let skipAndroid = getEnv("ISONIM_SKIP_ANDROID_LAUNCHER") != ""
         if not skipAndroid:
           if adbDeviceCount() == 0:
-            echo "EX-M23c: no Android device reachable via adb. The " &
+            echo "No Android device reachable via adb. The " &
               "cross-renderer parity test requires at least one " &
               "device or emulator in `adb devices` reporting `device` " &
-              "state to validate Android parity. Per the user's " &
-              "standing instruction (real-environment tests only), " &
-              "this is a hard failure. Attach an emulator / device " &
+              "state to validate Android parity. It runs against a " &
+              "real device only, so this is a hard failure. Attach an emulator / device " &
               "and re-run, or set $ISONIM_SKIP_ANDROID_LAUNCHER=1 to " &
               "narrow the matrix (still flagged as failure)."
             check adbDeviceCount() >= 1
@@ -546,7 +580,7 @@ suite "EX-M23b / RS-M11b + EX-M23c / RS-M11c: cross-renderer parity":
   # logical surface, with the SAME componentPath taxonomy.
   # ---------------------------------------------------------------------
 
-  test "RS-M12 select-story parity: same storyId → same componentPath set across renderers":
+  test "select-story parity: same storyId → same componentPath set across renderers":
     when defined(windows):
       skip()
     else:
@@ -564,9 +598,15 @@ suite "EX-M23b / RS-M11b + EX-M23c / RS-M11c: cross-renderer parity":
       # ``applyTaskStory`` reseeds the VM differently for each id so
       # the manifests below are produced by genuinely different VM
       # states.
+      # Each id must give a different element tree from the one before it
+      # on the same launcher: a launcher re-emits the manifest only when
+      # an element's id, kind or bounds changes, and keeps its ViewModel
+      # across connections. Every launcher boots on the Inbox page, so the
+      # Inbox is not first; Two Active shows two rows and the Completed
+      # page three.
       const StoryIds = @[
-        "Task App / Pages / Inbox",
         "Task App / TaskList / Two Active",
+        "Task App / Pages / Completed",
       ]
 
       for storyId in StoryIds:
@@ -580,7 +620,7 @@ suite "EX-M23b / RS-M11b + EX-M23c / RS-M11c: cross-renderer parity":
           let reference = pathSetsForStory[0]
           for i in 1 ..< pathSetsForStory.len:
             if pathSetsForStory[i] != reference:
-              echo "RS-M12 parity diff for storyId \"", storyId, "\" (",
+              echo "Select-story parity diff for storyId \"", storyId, "\" (",
                    launchers[0].name, " vs ", launchers[i].name, "):"
               echo "  ", launchers[0].name, " only: ",
                    reference - pathSetsForStory[i]

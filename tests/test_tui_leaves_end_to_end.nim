@@ -20,18 +20,22 @@
 ##     `RadioButtonWidget`   — the real isonim-tui widget runtime
 ##                              consumed via `--path:../isonim-tui/src`.
 
-import std/[unittest, strutils, tables]
+import std/[options, unittest, strutils, tables]
+
+import nim_everywhere
+import nim_everywhere/async_compat
 
 import isonim/core/signals
 import isonim_tui  # `newTerminalTestHarness`, `TerminalTestHarness`
+import isonim_tui/events
 import task_app/main_tui
 import ./helpers/async_drive
 
-suite "EX-M2: migrated TUI leaves drive the real-stack pipeline":
+suite "TUI leaves drive the real-stack pipeline":
   test "scripted scenario: add, toggle, filter — VM and tree stay in sync":
     let drv = newAsyncDriver()
     defer: drv.shutdown()
-    let vm = newTaskAppVM(drv.db)
+    let vm = newTaskAppVM(drv.taskServices)
     let h = newTerminalTestHarness(60, 14)
     let root = runTaskApp(h, vm)
     drv.flush()
@@ -75,7 +79,7 @@ suite "EX-M2: migrated TUI leaves drive the real-stack pipeline":
     check summaryText == "3 of 3 remaining"
 
     # ── 2. Toggle the first task → it becomes [x] and active drops by 1.
-    let firstId = vm.tasks.data.val[0].id
+    let firstId = vm.tasks.val[0].id
     vm.toggleTask(firstId); drv.flush()
 
     check vm.activeCount == 2
@@ -118,7 +122,7 @@ suite "EX-M2: migrated TUI leaves drive the real-stack pipeline":
     check s.filterButtons[2].selected == true
 
     # ── 5. Empty-state placeholder for an unused filter.
-    let vm2 = newTaskAppVM(newFakeDb(seed = 99))
+    let vm2 = newTaskAppVM(newTaskStandIn(taskStandInParams(tasks = @[])).withNetwork(DemoNetwork, seed = 99))
     let h2 = newTerminalTestHarness(60, 14)
     discard runTaskApp(h2, vm2)
     drv.flush()
@@ -128,3 +132,58 @@ suite "EX-M2: migrated TUI leaves drive the real-stack pipeline":
 
     h.dispose()
     h2.dispose()
+
+# The input over the task stand-in (no network delay: each answer arrives on
+# the next turn of the event loop), on a `FakeAsyncContext`.
+
+proc typeAndSubmit(inputNode: TerminalNode; text: string) =
+  ## Type `text` into the TUI input and press Enter, as a user does.
+  for ch in text:
+    fireEventWith(inputNode, "keydown", TerminalEvent(kind: ekKey,
+      key: KeyEvent(key: $ch, kind: kkChar, rune: uint32(ch.ord))))
+  fireEventWith(inputNode, "keydown", TerminalEvent(kind: ekKey,
+    key: KeyEvent(key: "enter", kind: kkNamed, rune: 0)))
+
+suite "the TUI input keeps the draft until the task is saved":
+  var ctx: FakeAsyncContext
+  setup:
+    ctx = newFakeAsyncContext()
+    ctx.install()
+  teardown:
+    ctx.uninstall()
+
+  test "a failed save leaves the typed text in the input":
+    let vm = newTaskAppVM(newTaskStandIn(taskStandInParams(tasks = @[],
+      failing = {TaskServiceOp.save})))
+    let h = newTerminalTestHarness(60, 14)
+    discard runTaskApp(h, vm)
+    drainPlatformCallbacks()
+    let inp = leavesFor(vm).inputWidget
+    typeAndSubmit(inp.node, "buy milk")
+    for _ in 0 ..< 3: drainPlatformCallbacks()
+    check vm.lastError.val.isSome
+    check vm.totalCount == 0
+    check vm.inputText.val == "buy milk"
+    check inp.value == "buy milk"
+    check inp.node.attributes.getOrDefault("value") == "buy milk"
+    h.dispose()
+    vm.dispose()
+
+  test "a saved task empties the input once the save has answered":
+    let vm = newTaskAppVM(newTaskStandIn(taskStandInParams(tasks = @[])))
+    let h = newTerminalTestHarness(60, 14)
+    discard runTaskApp(h, vm)
+    drainPlatformCallbacks()
+    let inp = leavesFor(vm).inputWidget
+    typeAndSubmit(inp.node, "buy milk")
+    # Not answered yet: the draft is still shown.
+    check vm.pendingOps.val == 1
+    check inp.value == "buy milk"
+    for _ in 0 ..< 3: drainPlatformCallbacks()
+    check vm.pendingOps.val == 0
+    check vm.totalCount == 1
+    check vm.inputText.val == ""
+    check inp.value == ""
+    check inp.node.attributes.getOrDefault("value") == ""
+    h.dispose()
+    vm.dispose()

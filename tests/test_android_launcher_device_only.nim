@@ -37,21 +37,18 @@
 ## side (the demo trees themselves) is verified by RS-M6's
 ## `AdapterCaptureTest.kt` and EX-M22's `SettingsAppScenarioTest.kt`.
 
-import std/[osproc, strutils, unittest]
+import std/[unittest]
 
 when defined(macosx) or defined(linux):
   import editor/backends/android as android_launcher
 
+  import ./helpers/adb_devices
+
   proc adbDevicePresent(): bool =
-    let (output, code) = execCmdEx("adb devices")
-    if code != 0:
-      return false
-    var devices = 0
-    for line in output.splitLines:
-      let parts = line.split()
-      if parts.len >= 2 and parts[1] == "device":
-        inc devices
-    devices >= 1
+    ## Whether `adb devices` lists a device in the `device` state. Through
+    ## `helpers/adb_devices`, so an adb server this test starts holds none
+    ## of its pipes.
+    adbDeviceCount() >= 1
 
   proc pixelVariance(pixels: seq[byte]): float =
     ## Sum of absolute deviations from the per-channel mean across the
@@ -75,11 +72,10 @@ when defined(macosx) or defined(linux):
     dev.float / pixelCount.float
 
   const NoDeviceDiagnostic = """
-EX-M21: no Android device reachable via adb. The Android launcher
+No Android device reachable via adb. The Android launcher
 frame-source pipeline test requires at least one device or emulator
-in `adb devices` reporting the `device` state. Per the user's
-standing instruction (real-environment tests only; obstacles must be
-removed, not worked around), this is a hard failure, not a skip.
+in `adb devices` reporting the `device` state. It runs against a real
+device only, so this is a hard failure, not a skip.
 Attach an emulator / device and re-run.
 """
 
@@ -88,7 +84,7 @@ Attach an emulator / device and re-run.
       echo NoDeviceDiagnostic
     require adbDevicePresent()
 
-  suite "EX-M21: Android launcher frame-source pipeline":
+  suite "Android launcher frame-source pipeline":
 
     test "device is reachable via adb":
       requireAdbDevice()
@@ -129,6 +125,6 @@ Attach an emulator / device and re-run.
       check agreeRatio > 0.8
 
 else:
-  suite "EX-M21: Android launcher (macOS/Linux host)":
+  suite "Android launcher (macOS/Linux host)":
     test "skipped on this host":
       check true

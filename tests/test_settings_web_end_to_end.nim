@@ -183,7 +183,7 @@ proc selectOf(itemRow: MockNode): MockNode =
 # Test fixtures.
 # ---------------------------------------------------------------------------
 
-suite "EX-M11: settings web shell + leaves end-to-end":
+suite "settings web shell + leaves end-to-end":
 
   test "mount: sidebar lists every group; pane shows the active one":
     let catalog = buildDemoSettingsCatalog()

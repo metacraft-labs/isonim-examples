@@ -15,24 +15,26 @@
 ## mock renderer keeps the demo's TUI variant runnable in tests
 ## without spinning up the real isonim-tui adapter (which is overkill
 ## for an icon-set showcase).
+##
+## Each leaf that makes nodes builds them in one ``ui(r):`` block. The
+## leaves that change a node the view hands them (the label, the status
+## dot, the append) work on that node directly, as the leaf protocol asks.
 
 import std/strutils
 
+import isonim/core/computation  # createRenderEffect (the DSL wraps dynamic attrs in it)
+import isonim/dsl/ui
 import isonim/testing/mock_dom
 
 import editor_chrome/core/types
 
 proc chromeIconsTuiCreateRoot*(r: MockRenderer): MockNode =
-  let node = r.createElement("div")
-  r.setAttribute(node, "class", "chrome-icons-tui")
-  r.setAttribute(node, "data-app", "editor-chrome")
-  node
+  ui(r):
+    tdiv(class = "chrome-icons-tui", `data-app` = "editor-chrome")
 
 proc chromeIconsTuiCreateBar*(r: MockRenderer): MockNode =
-  let node = r.createElement("div")
-  r.setAttribute(node, "class", "chrome-icons-bar")
-  r.setAttribute(node, "role", "toolbar")
-  node
+  ui(r):
+    tdiv(class = "chrome-icons-bar", role = "toolbar")
 
 proc chromeIconsTuiCreateButton*(r: MockRenderer;
                                  cls, ariaLabel: string): MockNode =
@@ -41,10 +43,10 @@ proc chromeIconsTuiCreateButton*(r: MockRenderer;
   ## (``data-app`` + ``class`` selectors) work uniformly. The text
   ## label is decided by the SVG-setter (which interprets the
   ## ``cls`` field to pick the right ASCII tag).
-  let node = r.createElement("span")
-  r.setAttribute(node, "class", cls)
-  r.setAttribute(node, "aria-label", ariaLabel)
-  node
+  let classes = cls
+  let label = ariaLabel
+  ui(r):
+    span(class = classes, `aria-label` = label)
 
 proc chromeIconsTuiSetSvgContent*(r: MockRenderer; node: MockNode;
                                   svg: string) =
@@ -79,19 +81,17 @@ proc statusTextFor(kind: ChromeIconsStatusKind): string =
 
 proc chromeIconsTuiAddStatusDot*(r: MockRenderer; node: MockNode;
                                  kind: ChromeIconsStatusKind) =
-  let dot = r.createElement("span")
-  r.setAttribute(dot, "class", "ci-status")
-  r.setAttribute(dot, "data-status-kind", $kind)
-  r.appendChild(dot, r.createTextNode(statusTextFor(kind)))
+  let dot = ui(r):
+    span(class = "ci-status", `data-status-kind` = $kind):
+      text statusTextFor(kind)
   r.appendChild(node, dot)
 
 proc chromeIconsTuiCreateLegend*(r: MockRenderer;
                                  label, license: string): MockNode =
-  let node = r.createElement("footer")
-  r.setAttribute(node, "class", "chrome-icons-legend")
-  r.appendChild(node,
-                r.createTextNode("-- " & label & " (" & license & ") --"))
-  node
+  let caption = "-- " & label & " (" & license & ") --"
+  ui(r):
+    footer(class = "chrome-icons-legend"):
+      text caption
 
 proc chromeIconsTuiAppendChild*(r: MockRenderer;
                                 parent, child: MockNode) =

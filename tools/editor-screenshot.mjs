@@ -30,6 +30,7 @@ import {
   rmSync,
   existsSync,
   mkdtempSync,
+  readFileSync,
   writeFileSync,
 } from "fs";
 import { tmpdir } from "os";
@@ -39,6 +40,24 @@ import { promisify } from "util";
 import { createHash } from "crypto";
 import net from "net";
 import zlib from "zlib";
+import { loadPlaywright } from "./browser-playwright.mjs";
+import { REVIEW_TOKEN_HEADER, sendReviewTokenToDaemon } from "./review-daemon-token.mjs";
+
+// The tui-term launcher writes its launch token here (`--token-file`), in a
+// directory only this user can read, and editor-server.mjs reads it on each
+// `/tui-bridge` upgrade (`ISONIM_TUI_TERM_TOKEN_FILE`). One per run.
+const TUI_TERM_TOKEN_DIR = mkdtempSync(join(tmpdir(), "isonim-tui-term-token-"));
+const TUI_TERM_TOKEN_FILE = join(TUI_TERM_TOKEN_DIR, "tui-term.token");
+// The design-review daemon this tool starts writes its launch token here
+// (`--token-file`), in a directory only this user can read. The pages call
+// that daemon directly, so every browser context sends the token to it, and
+// only to it (`sendTokenToDaemon`). One per run.
+const REVIEW_TOKEN_DIR = mkdtempSync(join(tmpdir(), "isonim-review-token-"));
+const REVIEW_TOKEN_FILE = join(REVIEW_TOKEN_DIR, "token");
+process.on("exit", () => {
+  rmSync(TUI_TERM_TOKEN_DIR, { recursive: true, force: true });
+  rmSync(REVIEW_TOKEN_DIR, { recursive: true, force: true });
+});
 
 const execAsync = promisify(exec);
 
@@ -317,7 +336,19 @@ function dropDesignReviewDaemonState(state) {
   } catch { /* ignore */ }
 }
 
-export async function ensureDesignReviewDaemon() {
+// `allowedOrigins`: the page origins that call the daemon directly (the
+// editor server's, since `ISONIM_REVIEW_API_FOR_SCREENSHOTS` points the
+// page at the daemon). The daemon refuses any other `Origin`. Taken from
+// the first call, which starts the daemon.
+// Gives `context` this tool's daemon's launch token on its requests to the
+// daemon, and on no other request (nothing when no daemon runs).
+async function sendTokenToDaemon(context) {
+  const s = designReviewDaemonState;
+  if (!s) return;
+  await sendReviewTokenToDaemon(context, s.apiBaseUrl, s.daemonHeaders[REVIEW_TOKEN_HEADER]);
+}
+
+export async function ensureDesignReviewDaemon({ allowedOrigins = [] } = {}) {
   if (designReviewDaemonState) return designReviewDaemonState;
 
   if (!existsSync(ISONIM_REVIEW_CLI)) {
@@ -413,13 +444,14 @@ export async function ensureDesignReviewDaemon() {
   const daemonProc = spawn(
     ISONIM_REVIEW_CLI,
     ["serve", "--migrations", ISONIM_REVIEW_MIG_DIR,
-     "--config", configPath],
+     "--config", configPath, "--token-file", REVIEW_TOKEN_FILE],
     {
       env: {
         ...process.env,
         ISONIM_REVIEW_PGHOST: "127.0.0.1",
         ISONIM_REVIEW_PGPORT: String(pgPort),
         ISONIM_REVIEW_PORT: "0",
+        ISONIM_REVIEW_ALLOWED_ORIGINS: allowedOrigins.join(" "),
       },
       stdio: ["ignore", "ignore", "pipe"],
     },
@@ -472,6 +504,10 @@ export async function ensureDesignReviewDaemon() {
     configPath,
     psqlUrl: `postgres://design_review_app@127.0.0.1:${pgPort}/isonim_design_review`,
     apiBaseUrl: `http://127.0.0.1:${httpPort}`,
+    // The daemon wrote its token file before READY.
+    daemonHeaders: {
+      [REVIEW_TOKEN_HEADER]: readFileSync(REVIEW_TOKEN_FILE, "ascii").trim(),
+    },
     daemonProc,
     teardown: () => {
       const s = designReviewDaemonState;
@@ -974,7 +1010,7 @@ export const views = {
 
   "spec-pane-edit": {
     description:
-      "Spec pane in Edit mode with the CHRM-M4 formatting toolbar visible",
+      "Spec pane in Edit mode with the formatting toolbar visible",
     setup: async (page) => {
       await ensureSectionExpanded(page, "Pages");
       await ensureGroupExpanded(page, "Task App / Pages");
@@ -1011,7 +1047,7 @@ export const views = {
 
   "sidebar-quick-nav": {
     description:
-      "Sidebar after a search-typed-and-cleared probe and a Components quick-nav click (M-EVP-9 strip + filter + empty-category)",
+      "Sidebar after a search-typed-and-cleared probe and a Components quick-nav click (strip + filter + empty-category)",
     setup: async (page) => {
       // Type a filter, wait for the tree to narrow, then clear it.
       // This exercises the M-EVP-9 real-time filter; the cleared
@@ -1049,8 +1085,11 @@ export const views = {
   // M-EVP-12: vector editor (empty / split / carousel variants)
   //
   // The vector editor is mounted by `vm.openVectorEditor(story)`. The
-  // editor's sidebar exposes the `Task Check Icon` vector-symbol
-  // story under Foundations → `Task App / Vector Symbols`.
+  // editor's sidebar exposes the seeded vector-symbol stories under
+  // Foundations → `Task App / Vector Symbols`. Each variant opens the
+  // symbol whose usage count selects it (`editor/stories.nim`):
+  // `Empty Glyph` (0 usages), `Task Filter Icon` (2, split) and
+  // `Task Check Icon` (6, carousel).
   // ------------------------------------------------------------------------
 
   "vector-editor-empty": {
@@ -1130,7 +1169,7 @@ export const views = {
 
   "canvas-preview-tui": {
     description:
-      "TUI canvas with M-EVP-10 hover label + selection outline + breadcrumb (View mode, no handles)",
+      "TUI canvas with the hover label + selection outline + breadcrumb (View mode, no handles)",
     usesTui: true,
     requiresTestMode: true,
     setup: async (page) => {
@@ -1259,7 +1298,7 @@ export const views = {
 
   "canvas-preview-vector-dblclick-open": {
     description:
-      "Editor state right after a vector-symbol canvas dblclick opens the vector editor (M-EVP-11)",
+      "Editor state right after a vector-symbol canvas dblclick opens the vector editor",
     usesTui: true,
     requiresTestMode: true,
     setup: async (page) => {
@@ -1922,13 +1961,12 @@ async function ensureIosStreamAppRunning(demoSlug = "task") {
     ?? "688D4B24-9EDF-51E3-B343-F351DE814897";
   const bundleId =
     process.env.ISONIM_IOS_BUNDLE_ID ?? "com.metacraft.isonim.cocoa.stream";
-  // M-EVP-14 iOS demo wiring. The Stream app's
-  // FrameStreamingViewController dispatches between three Nim entry
+  // iOS demo wiring. The Stream app's
+  // FrameStreamingViewController dispatches between two Nim entry
   // points based on the `ISONIM_DEMO` environment variable:
   //
-  //   - `task`     → `isonim_task_start` (seeded TaskAppVM demo)
   //   - `settings` → `isonim_settings_start` (SettingsVM demo)
-  //   - anything else → legacy `isonim_start` (Branded scene fallback)
+  //   - anything else → `isonim_task_start` (seeded TaskAppVM demo)
   //
   // We always terminate any pre-existing instance so the env var
   // dispatch is honoured on every launch (otherwise iOS would
@@ -2157,6 +2195,15 @@ async function startLauncher(backend, projectRoot, opts = {}) {
     "--demo=" + demo,
     "--fps", "8",
   ];
+  // The tui-term launcher requires its launch token on every upgrade, and
+  // takes upgrades from the editor page proxied through editor-server.mjs.
+  // (Both the `tui` and the `tui-term` cells run that binary.)
+  if (spec.bin === "isonim-examples-tui-term") {
+    args.push("--token-file", TUI_TERM_TOKEN_FILE);
+    for (const host of ["127.0.0.1", "localhost"]) {
+      args.push("--allowed-origin", `http://${host}:${opts.editorPort}`);
+    }
+  }
   // No-stretch rule: pass through the per-backend pixel size so the
   // launcher emits frames at the size we want the editor to render
   // 1:1 (the canvas-mount CSS no longer scales the canvas). Skipped
@@ -2305,7 +2352,7 @@ async function startTuiLauncher(projectRoot) {
 //
 //   - Task App → "Task App / Pages / Inbox" pairs with
 //     `seedTaskInboxDefaults` ("Buy groceries", "Walk the dog",
-//     "Ship EX-M14"). The brief in briefs/render/task-app.md (REV-M1
+//     "Ship the release"). The brief in briefs/render/task-app.md (REV-M1
 //     YAML-frontmatter format, migrated from the legacy freeform tree
 //     by REV-M10) references exactly these three tasks.
 //   - Settings App → "Settings App / Pages / Preferences" pairs with
@@ -2324,7 +2371,7 @@ async function startTuiLauncher(projectRoot) {
 export const renderComponents = {
   "task-app": {
     description:
-      "Task App — full-app Pages/Inbox (3 seeded tasks: Buy groceries / Walk the dog / Ship EX-M14)",
+      "Task App — full-app Pages/Inbox (3 seeded tasks: Buy groceries / Walk the dog / Ship the release)",
     demoSlug: "task",
     setup: async (page) => {
       await ensureSectionExpanded(page, "Pages");
@@ -2777,8 +2824,10 @@ async function main() {
         )
     : selectedViews.some((v) => views[v].usesDesignReviewDaemon === true);
   if (needsDaemon) {
-    console.log("==> Booting design-review daemon + PG (CHRM-M6 gallery views)...");
-    daemonState = await ensureDesignReviewDaemon();
+    console.log("==> Booting design-review daemon + PG (gallery views)...");
+    daemonState = await ensureDesignReviewDaemon({
+      allowedOrigins: [`http://127.0.0.1:${port}`, `http://localhost:${port}`],
+    });
     console.log(
       `    daemon URL: ${daemonState.apiBaseUrl}, PG port: ${daemonState.pgPort}`,
     );
@@ -2804,6 +2853,7 @@ async function main() {
             ...process.env,
             PORT: String(port),
             EDITOR_STATIC_ROOT: editorDir,
+            ISONIM_TUI_TERM_TOKEN_FILE: TUI_TERM_TOKEN_FILE,
             ...(daemonState
               ? { ISONIM_REVIEW_API_FOR_SCREENSHOTS: daemonState.apiBaseUrl }
               : {}),
@@ -2883,7 +2933,9 @@ async function main() {
   }
   mkdirSync(outDir, { recursive: true });
 
-  const { chromium } = await import("playwright");
+  // From tests/browser/node_modules (`just browser-deps`), not a root
+  // node_modules: see tools/browser-playwright.mjs.
+  const { chromium } = loadPlaywright();
   const browser = await chromium.launch({ headless: true });
 
   let count = 0;
@@ -2922,7 +2974,9 @@ async function main() {
         const launcherState = {}; // backend -> { ok, proc?, reason? }
         const groupProcs = [];
         for (const b of backendsNeeded) {
-          const r = await startLauncher(b, projectRoot, { demo: demoSlug });
+          const r = await startLauncher(b, projectRoot, {
+            demo: demoSlug, editorPort: port,
+          });
           launcherState[b] = r;
           if (r.ok) {
             launcherProcs.push(r.proc);
@@ -2993,6 +3047,7 @@ async function main() {
             viewport: { width: vp.width, height: vp.height },
             deviceScaleFactor: 2,
           });
+          await sendTokenToDaemon(context);
           const page = await context.newPage();
           // M-EVP-12: views that drive M-EVP-10 / M-EVP-11 mirrors must
           // see `window.__isonimTestMode === true` BEFORE the editor
@@ -3054,6 +3109,7 @@ async function captureRenderCell(browser, port, cell, outPath) {
     viewport: { width: 1920, height: 1080 },
     deviceScaleFactor: 1,
   });
+  await sendTokenToDaemon(context);
   const page = await context.newPage();
   await page.addInitScript(() => { window.__isonimTestMode = true; });
   try {

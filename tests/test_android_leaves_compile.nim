@@ -62,7 +62,7 @@ const
   androidMainPath = repoRoot / "task_app" / "main_android.nim"
   androidFixturePath = repoRoot / "tests" / "helpers" / "views_compile_android.nim"
 
-suite "EX-M6: Android leaves cross-compile gate (Linux-side)":
+suite "Android leaves cross-compile gate (Linux-side)":
 
   test "cross-compile: nim check --os:android accepts the Android fixture":
     ## Drive `nim check --os:android -d:mockJni` over

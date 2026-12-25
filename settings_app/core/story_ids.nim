@@ -12,6 +12,10 @@ const
   SettingsAppPagesAppearanceGroup* =
     "Settings App / Pages / Appearance Group"
   SettingsAppPagesEditorGroup* = "Settings App / Pages / Editor Group"
+  SettingsAppPagesCustomisedSlow3G* =
+    "Settings App / Pages / Customised (slow 3G)"
+  SettingsAppPagesLoadFails4G* = "Settings App / Pages / Load fails (4G)"
+  SettingsAppPagesSaveFails4G* = "Settings App / Pages / Save fails (4G)"
 
   # ---- Components: Group ----
   SettingsAppGroupAppearance* = "Settings App / Group / Appearance"

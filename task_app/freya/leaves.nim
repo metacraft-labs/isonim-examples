@@ -91,7 +91,7 @@ proc makeRemoveHandler(vm: TaskAppVM; id: int): proc() =
   result = proc() = vm.removeTask(id)
 
 proc makeAddTaskHandler(vm: TaskAppVM): proc() =
-  result = proc() = vm.addTask(vm.inputText.val)
+  result = proc() = vm.submitDraft()
 
 proc makeFilterClickHandler(vm: TaskAppVM; fm: FilterMode): proc() =
   result = proc() = vm.setFilter(fm)
@@ -579,9 +579,7 @@ proc summaryBar*(r: FreyaRenderer; vm: TaskAppVM): FreyaElement =
   r.setStyle(row, "font-size", "12")
   r.appendChild(summaryNode, row)
   createRenderEffect proc() =
-    let active = vm.activeCount
-    let total = vm.totalCount
-    r.setTextContent(row, $active & " of " & $total & " remaining")
+    r.setTextContent(row, vm.summary.val)
 
   # M-EVP-11: nested vector-symbol leaf. Mirrors the TUI / GPUI /
   # Cocoa / Android leaves' minimal check-mark annotation so the

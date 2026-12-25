@@ -50,6 +50,7 @@ import std/strutils
 import std/tables  # getOrDefault on attributes (used by setGroupHeaderExpanded)
 
 import isonim/core/computation  # createRenderEffect
+import isonim/core/batch        # untrack
 import isonim_tui/renderer
 import isonim_tui/widgets/switch
 import isonim_tui/widgets/input
@@ -125,7 +126,11 @@ proc toggleLeaf*(r: TerminalRenderer; vmRef: SettingsVM;
   ## the rendered glyph without a re-mount.
   let captured = vmRef
   let id = itemId
-  let initialValue = captured.toggleValue(id)
+  # Untracked: the value seeds the widget once; the render effect below
+  # keeps it current. A tracked read here would subscribe whatever effect
+  # builds this row (the shell's per-group effect) to every value, so a
+  # save would re-run that effect and dispose of this row's bindings.
+  let initialValue = untrack(proc(): bool = captured.toggleValue(id))
   let widget = newSwitch(r, value = initialValue,
     onChange = proc(newValue: bool) =
       discard captured.setToggle(id, newValue))
@@ -156,22 +161,11 @@ proc toggleLeaf*(r: TerminalRenderer; vmRef: SettingsVM;
 # Number leaf — Input widget with reactive VM subscription
 # ----------------------------------------------------------------------------
 
-proc isIntegerString(s: string): bool =
-  if s.len == 0: return true        # treat empty as "still typing"
-  var i = 0
-  if s[0] == '-' or s[0] == '+':
-    if s.len == 1: return false
-    i = 1
-  while i < s.len:
-    if s[i] notin {'0' .. '9'}: return false
-    inc i
-  true
-
 proc numberLeaf*(r: TerminalRenderer; vmRef: SettingsVM; itemId: string;
                  minValue, maxValue, stepValue: int;
                  suffix: string): TerminalNode =
   ## Real `Input` widget restricted to integers. The widget submits on
-  ## `Enter`; we parse + clamp + dispatch through `vmRef.setNumber`. A
+  ## `Enter`; `vmRef.submitNumberText` parses, clamps and saves it. A
   ## `createRenderEffect` over `vmRef.numberValue(itemId)` keeps the
   ## widget's value in sync with the VM.
   ##
@@ -185,7 +179,8 @@ proc numberLeaf*(r: TerminalRenderer; vmRef: SettingsVM; itemId: string;
   ## continue to dispatch through `setNumber`.
   let captured = vmRef
   let id = itemId
-  let initialValue = captured.numberValue(id)
+  # Untracked, as in `toggleLeaf`.
+  let initialValue = untrack(proc(): int = captured.numberValue(id))
 
   let host = r.createElement("div")
   r.setAttribute(host, "class", "settings-number")
@@ -215,25 +210,16 @@ proc numberLeaf*(r: TerminalRenderer; vmRef: SettingsVM; itemId: string;
   createRenderEffect proc() =
     r.setTextContent(stepperText, stepperGlyph(captured.numberValue(id)))
 
-  let lo = minValue
-  let hi = maxValue
+  # The ViewModel parses, refuses non-integers and clamps.
   let submitHandler = proc(submittedValue: string) =
-    var parsed: int
-    try:
-      parsed = parseInt(submittedValue.strip())
-    except ValueError:
-      return
-    var clamped = parsed
-    if clamped < lo: clamped = lo
-    if clamped > hi: clamped = hi
-    discard captured.setNumber(id, clamped)
+    discard captured.submitNumberText(id, submittedValue)
 
   let input = newInput(r,
     value = $initialValue,
     placeholder = "",
     width = defaultInputWidth,
     border = bsRound,
-    validator = isIntegerString,
+    validator = isNumberDraft,
     onSubmit = submitHandler)
   r.appendChild(host, input.node)
 
@@ -282,7 +268,8 @@ proc choiceLeaf*(r: TerminalRenderer; vmRef: SettingsVM; itemId: string;
   ## in `test_settings_tui_end_to_end.nim` keep working.
   let captured = vmRef
   let id = itemId
-  let initialValue = captured.choiceValue(id)
+  # Untracked, as in `toggleLeaf`.
+  let initialValue = untrack(proc(): string = captured.choiceValue(id))
 
   let host = r.createElement("div")
   r.setAttribute(host, "class", "settings-choice")

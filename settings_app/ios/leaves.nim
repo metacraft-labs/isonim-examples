@@ -20,6 +20,7 @@ when defined(macosx):
   import std/strutils
 
   import isonim/core/computation  # createRenderEffect
+  import isonim/core/batch        # untrack
   import isonim_cocoa/uikit_renderer
   import isonim_cocoa/objc_runtime
   import isonim_render_serve/element_tree_attrs
@@ -71,11 +72,17 @@ when defined(macosx):
   proc rowTextColumnLeaf*(r: UIKitRenderer): UIKitElement =
     ## Vertical text column inside a settings row that holds the
     ## primary label + optional description and pushes the control
-    ## to the trailing edge via `flex-grow: 1`.
+    ## to the trailing edge via `flex-grow: 1`. It is also the part of
+    ## the row that gives way: `flex-shrink: 1` with `min-width: 0` lets
+    ## it narrow below its text's width (Yoga does not shrink an item by
+    ## default), so a fixed-width control stays inside the row on a
+    ## narrow screen and the text is truncated instead.
     let node = r.createElement("div")
     r.setAttribute(node, "class", "settings-row-text")
     r.setStyle(node, "flex-direction", "column")
     r.setStyle(node, "flex-grow", "1")
+    r.setStyle(node, "flex-shrink", "1")
+    r.setStyle(node, "min-width", "0")
     r.setStyle(node, "gap", "0")
     node
 
@@ -90,6 +97,9 @@ when defined(macosx):
     r.setStyle(node, "font-size", "14")
     r.setStyle(node, "font-weight", "600")
     r.setStyle(node, "color", onSurface)
+    # As narrow as the text column: UIKit truncates the line with an
+    # ellipsis rather than painting past the column into the control.
+    r.setStyle(node, "min-width", "0")
     node
 
   proc descriptionLeaf*(r: UIKitRenderer; text: string): UIKitElement =
@@ -99,6 +109,9 @@ when defined(macosx):
     r.setTextContent(node, text)
     r.setStyle(node, "font-size", "10")
     r.setStyle(node, "color", mutedText)
+    # As narrow as the text column, truncated with an ellipsis: the row
+    # is one line of description tall, so it is not wrapped.
+    r.setStyle(node, "min-width", "0")
     node
 
   # ----------------------------------------------------------------------------
@@ -116,11 +129,10 @@ when defined(macosx):
     ## ``data-value`` so the contract is preserved.
     let node = r.createElement("switch")
     r.setAttribute(node, "type", "checkbox")
-    # The intrinsic UISwitch frame is 51 x 31 pt — pin to that so
-    # Yoga reserves the natural-control footprint instead of stretching
-    # the switch across the row.
-    r.setStyle(node, "width", "51")
-    r.setStyle(node, "height", "31")
+    # No size here: the renderer reserves the switch's own frame size,
+    # which UIKit reports (`sizeThatFits:`) and which the switch keeps
+    # whatever frame it is given. It changed with iOS 26 (51 pt wide
+    # before, 63 pt since), so a size written here clipped the switch.
     let captured = vmRef
     let id = itemId
     let rCaptured = r
@@ -140,17 +152,6 @@ when defined(macosx):
   # ----------------------------------------------------------------------------
   # Number leaf — `[-] value [+]` stepper composed of UIButtons + UILabel
   # ----------------------------------------------------------------------------
-
-  proc isIntegerString(s: string): bool =
-    if s.len == 0: return false
-    var i = 0
-    if s[0] == '-' or s[0] == '+':
-      if s.len == 1: return false
-      i = 1
-    while i < s.len:
-      if s[i] notin {'0' .. '9'}: return false
-      inc i
-    true
 
   proc numberLeaf*(r: UIKitRenderer; vmRef: SettingsVM; itemId: string;
                    minValue, maxValue, stepValue: int;
@@ -266,18 +267,9 @@ when defined(macosx):
       rCaptured.setTextContent(valueLabel, $value)
 
     r.addEventListener(inputNode, "click", proc() =
-      let raw = rCaptured.getAttribute(inputNode, "data-value").strip()
-      if not isIntegerString(raw):
-        return
-      var parsed: int
-      try:
-        parsed = parseInt(raw)
-      except ValueError:
-        return
-      var clamped = parsed
-      if clamped < lo: clamped = lo
-      if clamped > hi: clamped = hi
-      discard captured.setNumber(id, clamped))
+      # The ViewModel parses, refuses non-integers and clamps.
+      discard captured.submitNumberText(id,
+        rCaptured.getAttribute(inputNode, "data-value")))
 
     r.addEventListener(decBtn, "click", proc() =
       let cur = captured.numberValue(id)
@@ -351,8 +343,11 @@ when defined(macosx):
 
     # Find the initial selected index so we can seed the segmented
     # control before the first reactive pass.
+    # Untracked: the value seeds the control once; the render effect below
+    # keeps it current. A tracked read here would subscribe whatever effect
+    # builds this row to every value, so each save would rebuild the row.
     var initialIdx = 0
-    let initialValue = vmRef.choiceValue(itemId)
+    let initialValue = untrack(proc(): string = vmRef.choiceValue(itemId))
     for i, opt in options:
       if opt == initialValue:
         initialIdx = i

@@ -40,7 +40,7 @@ import task_app/core/vm as task_vm
 import task_app/main_gpui as task_gpui
 import task_app/main_freya as task_freya
 
-suite "EPP-M7: launcher sink composition routes mouse + keyboard":
+suite "launcher sink composition routes mouse + keyboard":
 
   test "GPUI dispatching sink routes resize, mouse, and keyboard":
     gpui_bindings.gpui_reset_tree()

@@ -16,6 +16,7 @@ import isonim/core/owner
 import isonim/testing/mock_dom
 
 import isonim_render_serve
+import nim_everywhere/async_compat
 
 import task_app/core/vm as task_vm
 import task_app/main_web as task_web
@@ -97,11 +98,11 @@ proc runWebDemo(cfg: LauncherConfig) =
       discard settings_web.buildSettingsApp(r, vm)
       summary = "settings_app: " & $catalog.groups.len & " groups"
     else:
-      let vm = newTaskAppVM()
-      vm.addTask("Buy groceries")
-      vm.addTask("Walk the dog")
-      vm.addTask("Ship EX-M14")
+      # The sample inbox, over the stand-in; its answer arrives on the next
+      # turn of the event loop, which runs before the summary is read.
+      let vm = newTaskAppVM(newTaskStandIn(taskStandInParams()))
       discard task_web.buildTaskApp(r, vm)
+      drainPlatformCallbacks()
       summary = "task_app: " & $vm.tasks.val.len & " tasks"
     let src = WebFrameSource(width: w, height: h, summary: summary)
     runDemoBridgeWith(cfg, src.toAny())

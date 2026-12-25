@@ -3,7 +3,8 @@
 // EX-M14: drives the editor through the M57 edge-strip chrome and the
 // RS-M7 streaming-preview backends. Boots:
 //
-//   * the editor's static bundle on port 8091 (`python3 -m http.server`),
+//   * the editor's static bundle on port 8091 (`tools/editor-server.mjs`,
+//     loopback only, which proxies the launchers' WebSockets),
 //   * the TUI / GPUI / Freya / Web bridge launchers on ports 8101–8104
 //     so the per-backend visual-proof tests can hit each canvas client
 //     directly (the in-browser editor itself cannot spawn subprocesses).
@@ -15,7 +16,9 @@
 //   - `just build-backends`  builds the four Linux launcher binaries.
 //   - `just editor-build`    builds the Nim → JS editor bundle.
 
-import { existsSync } from "node:fs";
+import { existsSync, mkdirSync } from "node:fs";
+import { dirname, join } from "node:path";
+import { fileURLToPath } from "node:url";
 import { defineConfig } from "@playwright/test";
 
 const chromiumExecutable =
@@ -40,6 +43,22 @@ const bridgePorts = {
 process.env.BRIDGE_PORTS = JSON.stringify(bridgePorts);
 
 const buildBackendsDir = "../../build/backends";
+
+// The tui-term launcher requires its launch token on every WebSocket
+// upgrade. It writes the token here (`--token-file`), and editor-server.mjs
+// reads it and presents it on the editor page's behalf. A directory of the
+// checkout, not the shared /tmp, so no other user can claim the path; a file
+// left by a launcher that was killed is replaced by the next one.
+const editorPort = 8091;
+const tuiTermTokenFile = join(
+  dirname(fileURLToPath(import.meta.url)),
+  "..",
+  "..",
+  "build",
+  "browser-run",
+  "tui-term.token",
+);
+mkdirSync(dirname(tuiTermTokenFile), { recursive: true, mode: 0o700 });
 const staticDir = "../../../isonim-render-serve/static";
 
 export default defineConfig({
@@ -68,7 +87,11 @@ export default defineConfig({
     {
       command: "node ../../tools/editor-server.mjs",
       cwd: "../../build/editor",
-      env: { PORT: "8091" },
+      env: {
+        PORT: String(editorPort),
+        EDITOR_SERVER_HOST: "127.0.0.1",
+        ISONIM_TUI_TERM_TOKEN_FILE: tuiTermTokenFile,
+      },
       port: 8091,
       reuseExistingServer: true,
       timeout: 30_000,
@@ -90,7 +113,11 @@ export default defineConfig({
     // launcher above stays for one release cycle for any spec that
     // still hits port 8102 directly.
     {
-      command: `${buildBackendsDir}/isonim-examples-tui-term --port ${bridgePorts.tuiTerm} --demo=tasks --fps 30`,
+      command:
+        `${buildBackendsDir}/isonim-examples-tui-term --port ${bridgePorts.tuiTerm} --demo=tasks --fps 30` +
+        ` --token-file ${tuiTermTokenFile}` +
+        ` --allowed-origin http://localhost:${editorPort}` +
+        ` --allowed-origin http://127.0.0.1:${editorPort}`,
       url: `http://127.0.0.1:${bridgePorts.tuiTerm}/`,
       reuseExistingServer: true,
       timeout: 30_000,

@@ -6,32 +6,47 @@ import std/[asyncdispatch, asyncnet, json, nativesockets, net,
             os, osproc, random, strutils, times, unittest]
 
 import isonim_render_serve
-import ./helpers/ws_client
+
+import ./helpers/ws_handshake
 
 const
   ManifestDeadlineMs = 1500
   StateChangeDeadlineMs = 1500
+  StateChangeSessionS = 30.0
+    ## How long the state-change test waits in all, from connecting:
+    ## for the manifest and the first frames, then for the manifest the
+    ## change re-emits (`StateChangeDeadlineMs` after the change). The
+    ## first frame is a full raw frame of the whole surface: with the test
+    ## and its launcher pinned to one busy CPU it has been measured
+    ## arriving 16 s after the manifest, and `just test` runs eight tests
+    ## and their launchers at once.
+    ## With a 6 s window the debug builds of the GPUI and Freya tests
+    ## failed in two `just test` runs in a row, and passed in the next
+    ## with this one.
   IdleFrameCount = 10
 
 # ---------------------------------------------------------------------------
 # WS client helpers (mirror of test_gpui_launcher_element_tree.nim).
 # ---------------------------------------------------------------------------
 
+proc recvSome(fd: AsyncFD; size: int): Future[string] {.async.} =
+  var buf = newString(size)
+  let n = await asyncdispatch.recvInto(fd, addr buf[0], size)
+  if n <= 0: return ""
+  buf.setLen(n)
+  result = buf
+
+proc connectWs(port: int): Future[AsyncSocket] {.async.} =
+  let sock = newAsyncSocket()
+  await sock.connect("127.0.0.1", Port(port))
+  await handshake(sock, "127.0.0.1", port)
+  result = sock
+
 type DecState = ref object
   dec: WsFrameDecoder
 
 proc newDecState(): DecState =
   DecState(dec: initWsFrameDecoder())
-
-proc connectWs(port: int): Future[tuple[sock: AsyncSocket;
-                                       dec: DecState]] {.async.} =
-  ## Open a WebSocket to the launcher bridge. The decoder comes back
-  ## already holding the frame bytes that arrived together with the
-  ## upgrade response (see ``helpers/ws_client``).
-  let (sock, early) = await connectWsRaw(port)
-  let dec = newDecState()
-  dec.dec.feed(early)
-  result = (sock: sock, dec: dec)
 
 proc recvOnePacket(sock: AsyncSocket; state: DecState):
                    Future[string] {.async.} =
@@ -96,10 +111,11 @@ type
     process: Process
     port: int
 
-proc launch(): Launcher =
+proc launch(extraArgs: seq[string] = @[]): Launcher =
   let bin = resolveLauncherBinary()
   let port = pickPort()
-  let args = @["--demo=tasks", "--port", $port, "--fps", "60"]
+  let args = @["--demo=tasks", "--port", $port, "--fps", "60"] &
+    extraArgs
   let p = startProcess(bin, args = args,
                        options = {poStdErrToStdOut, poUsePath})
   if not waitForListen(port, deadlineMs = 4000):
@@ -119,7 +135,7 @@ proc stop(l: Launcher) =
 # Suite
 # ---------------------------------------------------------------------------
 
-suite "EX-M23b / RS-M11b: Freya launcher element-tree":
+suite "Freya launcher element-tree":
 
   setup:
     randomize()
@@ -131,7 +147,8 @@ suite "EX-M23b / RS-M11b: Freya launcher element-tree":
       let l = launch()
       defer: l.stop()
       proc flow(): Future[ElementTreeManifest] {.async.} =
-        let (sock, dec) = await connectWs(l.port)
+        let sock = await connectWs(l.port)
+        let dec = newDecState()
         let start = epochTime()
         var helloSeen = false
         while epochTime() - start < (ManifestDeadlineMs.float / 1000.0):
@@ -151,9 +168,9 @@ suite "EX-M23b / RS-M11b: Freya launcher element-tree":
                   "elementTree"].getBool == true,
                   "Freya launcher must advertise capabilities.elementTree=true"
                 helloSeen = true
-          of 'F':
+          of 'F', 'W', 'V':
             doAssert false,
-              "F packet arrived before the first element-tree manifest"
+              "frame packet arrived before the first element-tree manifest"
           else: discard
         sock.close()
         raise newException(IOError, "no manifest arrived within deadline")
@@ -183,19 +200,22 @@ suite "EX-M23b / RS-M11b: Freya launcher element-tree":
     when defined(windows):
       skip()
     else:
-      let l = launch()
+      let l = launch(@["--max-frames", $(IdleFrameCount + 1)])
       defer: l.stop()
       proc flow(): Future[tuple[initialManifests, postManifests,
                                 framesObserved: int]] {.async.} =
-        let (sock, dec) = await connectWs(l.port)
+        let sock = await connectWs(l.port)
+        let dec = newDecState()
         var manifestsBeforeFirstFrame = 0
         var manifestsAfterFirstFrame = 0
         var framesObserved = 0
-        let start = epochTime()
-        while framesObserved < IdleFrameCount and
-            (epochTime() - start) < 5.0:
+        # The launcher closes the stream after IdleFrameCount + 1 frames
+        # (`--max-frames`), so the frames are counted to its end instead of
+        # within a window of wall-clock time; a launcher that kept sending
+        # is stopped one frame past the limit.
+        while framesObserved <= IdleFrameCount + 1:
           let payload = await recvOnePacket(sock, dec)
-          if payload.len == 0: continue
+          if payload.len == 0: break  # the launcher closed the stream
           case payload[0]
           of 'M':
             let meta = decodeMeta(stringToBytes(payload))
@@ -204,7 +224,7 @@ suite "EX-M23b / RS-M11b: Freya launcher element-tree":
                 inc manifestsBeforeFirstFrame
               else:
                 inc manifestsAfterFirstFrame
-          of 'F':
+          of 'F', 'W', 'V':
             inc framesObserved
           else: discard
         sock.close()
@@ -213,6 +233,7 @@ suite "EX-M23b / RS-M11b: Freya launcher element-tree":
                 framesObserved: framesObserved)
       let r = waitFor flow()
       check r.framesObserved >= IdleFrameCount
+      check r.framesObserved == IdleFrameCount + 1  # then the stream ended
       check r.initialManifests == 1
       check r.postManifests == 0
 
@@ -223,7 +244,8 @@ suite "EX-M23b / RS-M11b: Freya launcher element-tree":
       let l = launch()
       defer: l.stop()
       proc flow(): Future[tuple[seenBefore, seenAfter: int]] {.async.} =
-        let (sock, dec) = await connectWs(l.port)
+        let sock = await connectWs(l.port)
+        let dec = newDecState()
         var manifestsBefore = 0
         var manifestsAfter = 0
         var framesObserved = 0
@@ -234,7 +256,7 @@ suite "EX-M23b / RS-M11b: Freya launcher element-tree":
         var phase: int = 0
         let postDeadline = StateChangeDeadlineMs.float / 1000.0
         var changeAt = 0.0
-        while (epochTime() - start) < 6.0:
+        while (epochTime() - start) < StateChangeSessionS:
           let payload = await recvOnePacket(sock, dec)
           if payload.len == 0: continue
           case payload[0]
@@ -247,7 +269,7 @@ suite "EX-M23b / RS-M11b: Freya launcher element-tree":
                 inc manifestsAfter
                 if epochTime() - changeAt < postDeadline:
                   break
-          of 'F':
+          of 'F', 'W', 'V':
             inc framesObserved
             if not changeSent and manifestsBefore >= 1 and framesObserved >= 2:
               await sendInputPacket(sock, resizePkt)
@@ -257,6 +279,15 @@ suite "EX-M23b / RS-M11b: Freya launcher element-tree":
           else: discard
           if changeSent and (epochTime() - changeAt) > postDeadline + 1.0:
             break
+        if manifestsAfter == 0:
+          # Say where the wait ended, so a failure on a loaded host shows
+          # whether the change was ever sent and how long the stream took.
+          echo "state change: no manifest after the change; ",
+            formatFloat(epochTime() - start, ffDecimal, 3), " s after ",
+            "connecting, ", framesObserved, " frame(s) received, change ",
+            (if changeSent: "sent " & formatFloat(changeAt - start,
+                                                  ffDecimal, 3) & " s in"
+             else: "never sent")
         sock.close()
         return (seenBefore: manifestsBefore, seenAfter: manifestsAfter)
       let r = waitFor flow()

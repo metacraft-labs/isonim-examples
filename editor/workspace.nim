@@ -19,10 +19,16 @@ import std/os
 import isonim/editor/types
 import isonim/editor/workspace as editor_workspace
 import isonim/editor/streaming_preview
+from isonim/editor/viewmodels import PreviewMountHook, PreviewMountHost
 
 import ./stories
+import ./conversation_mount
+import ./task_mount
+import ./settings_mount
+import ./chrome_mount
 
-export editor_workspace, streaming_preview, stories
+export editor_workspace, streaming_preview, stories, conversation_mount,
+  task_mount, settings_mount, chrome_mount
 
 const
   DemoEditorTitle* = "IsoNim Examples Editor"
@@ -133,8 +139,23 @@ proc defaultDemoBuildDir*(): string =
 # Editor workspace constructor
 # ---------------------------------------------------------------------------
 
+when defined(js):
+  proc examplesPreviewMount*(story: StoryRef; host: PreviewMountHost) =
+    ## The examples' preview mount: each app's mount hook mounts the stories
+    ## of its own groups and leaves every other story alone, so the
+    ## conversation app's hook runs first, then the task app's, then the
+    ## settings app's, then the editor-chrome showcase's.
+    if isConversationStory(story): demoPreviewMount(story, host)
+    elif isTaskStory(story): taskPreviewMount(story, host)
+    elif isSettingsStory(story): settingsPreviewMount(story, host)
+    elif isChromeStory(story): chromePreviewMount(story, host)
+else:
+  let examplesPreviewMount*: PreviewMountHook = nil
+    ## Mounting needs a browser; native builds keep the document preview.
+
 proc newDemoEditorWorkspace*(initialPlatform: Platform = pbWeb;
-                              previewHook: ProjectPreviewHook = demoPreviewHook):
+                              previewHook: ProjectPreviewHook = demoPreviewHook;
+                              previewMount: PreviewMountHook = examplesPreviewMount):
                               EditorWorkspace =
   ## Build the `EditorWorkspace` the demo editor mounts. Read-only
   ## permissions for EX-M14 — the milestone's edit mode stays
@@ -150,6 +171,7 @@ proc newDemoEditorWorkspace*(initialPlatform: Platform = pbWeb;
     canvasItems = canvas,
     flowSteps = flow,
     previewHook = previewHook,
+    previewMount = previewMount,
     permissions = EditorWorkspacePermissions(
       readSource: true,
       writeSource: false,

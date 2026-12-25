@@ -34,11 +34,13 @@ proc buildTaskApp*(r: MockRenderer; vm: TaskAppVM): MockNode =
   renderTaskApp(r, vm)
 
 when isMainModule:
-  let appVm = newTaskAppVM()
+  let appVm = newTaskAppVM(newTaskStore())
   let r = MockRenderer()
   let root = buildTaskApp(r, appVm)
   echo "Task app web mounted; root.tag=", root.tag
   echo "Children: ", root.children.len
   appVm.addTask("first")
   appVm.addTask("second")
+  # The stand-in answers on the next turn of the event loop.
+  drainPlatformCallbacks()
   echo "After adds, tasks: ", totalCount(appVm)

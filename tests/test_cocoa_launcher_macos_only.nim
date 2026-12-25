@@ -47,7 +47,7 @@ when defined(macosx):
       let vm = newTaskAppVM()
       vm.addTask("Buy groceries")
       vm.addTask("Walk the dog")
-      vm.addTask("Ship EX-M19")
+      vm.addTask("Ship the release")
       let root = task_cocoa.buildTaskApp(r, vm)
       let src = newCocoaFrameSource(r, root, width, height)
       let frame = src.renderFrame()
@@ -90,7 +90,7 @@ when defined(macosx):
       dev += abs(pixels[p * 4 + 2].int64 - meanB)
     dev.float / pixelCount.float
 
-  suite "EX-M19: Cocoa launcher frame-source pipeline":
+  suite "Cocoa launcher frame-source pipeline":
 
     test "task_app — frame is RGBA8888 of configured dimensions":
       let w = 320
@@ -130,6 +130,6 @@ when defined(macosx):
       check diff > 100
 
 else:
-  suite "EX-M19: Cocoa launcher (macOS host)":
+  suite "Cocoa launcher (macOS host)":
     test "skipped on Linux — see test_cocoa_leaves_compile.nim for the gate":
       check true

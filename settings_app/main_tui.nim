@@ -49,6 +49,7 @@ import isonim_tui/events
 
 import isonim/core/signals
 import isonim/core/computation  # createRenderEffect
+import isonim/core/batch        # untrack (the shell builds rows untracked)
 
 import settings_app/core/vm
 import settings_app/core/demo_catalog
@@ -83,7 +84,7 @@ proc runSettingsApp*(h: TerminalTestHarness;
 
 when isMainModule:
   let catalog = buildDemoSettingsCatalog()
-  let settingsVm = newSettingsVM(catalog)
+  let settingsVm = newSettingsVM(newSettingsStore(catalog), catalog)
   let h = newTerminalTestHarness(80, 24)
   discard runSettingsApp(h, settingsVm)
   echo "Settings app TUI mounted (", h.cols, "x", h.rows, ")."

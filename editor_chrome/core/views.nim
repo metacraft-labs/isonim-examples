@@ -25,9 +25,10 @@
 ##     </footer>
 ##   </div>
 ##
-## The view is *passive* — it only renders. State changes flow through
-## the VM signals, and the per-platform leaves subscribe via
-## ``createRenderEffect`` to keep the rendered tree in sync.
+## The view is *passive*: it reads the VM's signals once, when it builds
+## the tree, and does not follow later changes. A different schema is a
+## different tree, built over that schema's VM; the editor shows each
+## editor state (``editor_chrome/editor_states.nim``) as a fresh mount.
 ##
 ## The view template is intentionally renderer-agnostic — it never
 ## imports a Layer-1 leaf module directly. The composition root
@@ -68,12 +69,9 @@ proc renderChromeIconsView*[Renderer, Node](
   ## Build the chrome-icons showcase tree against the given renderer
   ## and ViewModel. Returns the root node.
   ##
-  ## The view captures the current state of the VM's signals at build
-  ## time *and* registers callbacks for each — the platform leaves
-  ## are expected to wrap their mutation paths in ``createRenderEffect``
-  ## so changes to ``vm.iconSetId`` / ``vm.chatCount`` /
-  ## ``vm.activeIndex`` / ``vm.showStatus`` reflect in the rendered
-  ## tree without an explicit rebuild call from the caller.
+  ## The view reads ``vm.iconSetId`` / ``vm.chatCount`` /
+  ## ``vm.activeIndex`` / ``vm.showStatus`` once, at build time; a later
+  ## change to them is not reflected in the returned tree.
   let root = leaves.createRoot(r)
   let bar = leaves.createBar(r)
   leaves.appendChild(r, root, bar)

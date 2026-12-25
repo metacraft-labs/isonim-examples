@@ -205,17 +205,6 @@ when defined(android) or defined(mockJni):
   # Number leaf
   # ----------------------------------------------------------------------------
 
-  proc isIntegerString(s: string): bool =
-    if s.len == 0: return false
-    var i = 0
-    if s[0] == '-' or s[0] == '+':
-      if s.len == 1: return false
-      i = 1
-    while i < s.len:
-      if s[i] notin {'0' .. '9'}: return false
-      inc i
-    true
-
   proc numberLeaf*(r: AndroidRenderer; vmRef: SettingsVM; itemId: string;
                    minValue, maxValue, stepValue: int;
                    suffix: string): AndroidElement =
@@ -301,18 +290,9 @@ when defined(android) or defined(mockJni):
     # parity-driver flow (`setAttribute data-value` then fireEvent
     # "click").
     r.addEventListener(inputNode, "click", proc() =
-      let raw = rCaptured.getAttribute(inputNode, "data-value").strip()
-      if not isIntegerString(raw):
-        return
-      var parsed: int
-      try:
-        parsed = parseInt(raw)
-      except ValueError:
-        return
-      var clamped = parsed
-      if clamped < lo: clamped = lo
-      if clamped > hi: clamped = hi
-      discard captured.setNumber(id, clamped))
+      # The ViewModel parses, refuses non-integers and clamps.
+      discard captured.submitNumberText(id,
+        rCaptured.getAttribute(inputNode, "data-value")))
 
     # Visible stepper buttons drive the VM directly. The handlers
     # clamp against the same bounds the parity driver uses.

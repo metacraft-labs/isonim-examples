@@ -324,7 +324,7 @@ honestly — past rounds drifted to leniency and missed real defects.
    Insert spaces / Tab width / Line endings / Play sounds / Show
    badges / Poll interval), NOT the Task App ("New task" input,
    "Add Task" button, "All / Active / Completed" filter, "Buy
-   groceries / Walk the dog / Ship EX-M14" task list). If you see
+   groceries / Walk the dog / Ship the release" task list). If you see
    Task content in a Settings cell: score **1/10**, label it
    `WRONG-DEMO FLAKE`, do not bother scoring render quality.
 
@@ -397,7 +397,7 @@ honestly — past rounds drifted to leniency and missed real defects.
    #
    # Example — crop the Theme segmented control region in settings-app-gpui
    sips -c 80 600 --cropOffset 600 200 \
-     /Users/zahary/metacraft/isonim-examples/screenshots/render/settings-app-gpui.png \
+     screenshots/render/settings-app-gpui.png \
      --out /tmp/settings-app-gpui-theme.png
    ```
 

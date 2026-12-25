@@ -94,7 +94,13 @@ when defined(macosx):
     result = proc() = vm.removeTask(id)
 
   proc makeAddTaskHandler(vm: TaskAppVM): proc() =
-    result = proc() = vm.addTask(vm.inputText.val)
+    result = proc() = vm.submitDraft()
+
+  proc makeInputChangeHandler(r: UIKitRenderer; vm: TaskAppVM;
+                              inp: UIKitElement): proc() =
+    ## Keep the ViewModel's draft equal to what the user typed: the field's
+    ## `input` event runs on every edit (UIKit's editing-changed event).
+    result = proc() = vm.setInputText(r.textContent(inp))
 
   proc makeFilterClickHandler(vm: TaskAppVM; fm: FilterMode): proc() =
     result = proc() = vm.setFilter(fm)
@@ -137,9 +143,11 @@ when defined(macosx):
     app
 
   proc taskInput*(r: UIKitRenderer; vm: TaskAppVM): UIKitElement =
-    ## Text input + add button. The input's `value` attribute mirrors
-    ## `vm.inputText` reactively. The add button's click handler reads
-    ## `vm.inputText.val` and pushes the task.
+    ## Text input + add button. Every edit of the input writes the typed
+    ## text to `vm.inputText` (its `input` event), and the input's `value`
+    ## attribute mirrors `vm.inputText` back, so it empties once the
+    ## ViewModel saves the task and clears the draft. The add button's
+    ## click handler submits the draft.
     let s = leavesFor(vm)
     let wrapper = r.createElement("div")
     r.setAttribute(wrapper, "class", "task-input")
@@ -168,6 +176,7 @@ when defined(macosx):
     let inpRef = inp
     createRenderEffect proc() =
       r.setAttribute(inpRef, "value", vm.inputText.val)
+    r.addEventListener(inp, "input", makeInputChangeHandler(r, vm, inp))
 
     let addBtn = r.createElement("button")
     r.setAttribute(addBtn, "type", "submit")
@@ -307,10 +316,11 @@ when defined(macosx):
     r.setAttribute(toggleBtn, "type", "checkbox")
     if t.completed:
       r.setAttribute(toggleBtn, "checked", "true")
-    # Pin the intrinsic UISwitch frame (51 x 31 pt) so Yoga reserves
-    # the natural-control footprint instead of stretching the switch.
-    r.setStyle(toggleBtn, "width", "51")
-    r.setStyle(toggleBtn, "height", "31")
+    # No size here: the renderer reserves the switch's own frame size,
+    # which UIKit reports (`sizeThatFits:`) and which the switch keeps
+    # whatever frame it is given. It changed with iOS 26 (51 pt wide
+    # before, 63 pt since), so a size written here let the switch run
+    # into the label.
     r.addEventListener(toggleBtn, "click", makeToggleHandler(vm, t.id))
     r.appendChild(row, toggleBtn)
 
@@ -403,17 +413,13 @@ when defined(macosx):
     r.setStyle(summaryNode, "background-color", surfaceCard)
     r.setStyle(summaryNode, "border-radius", "10")
     r.setStyle(summaryNode, "height", "36")
-    # Round-7: pin `flex-shrink: 0` so the parent column never crushes
-    # the footer to 0 height under cross-axis stretch. Round-6 capture
-    # showed the footer missing from the streamed frame even though it
-    # was in the tree — most likely Yoga shrunk it under the column's
-    # default `flex-shrink: 1`. Belt-and-braces: also pin a width so
-    # the layout-engine never reports the summary as 0-wide (which
-    # would cause `applyLayout`'s `if layout.width > 0` guard in the
-    # iOS composition root to skip the `setFrame:` push and leave the
-    # UIView at its default zero frame — invisible).
+    # Pin `flex-shrink: 0` so the parent column never crushes the footer
+    # to 0 height: under the column's default `flex-shrink: 1` Yoga
+    # shrank it and the footer went missing from the streamed frame. No
+    # width: like the input row and the list, the footer takes the app
+    # shell's width by the column's cross-axis stretch, so it follows
+    # the width the mount lays the app out in.
     r.setStyle(summaryNode, "flex-shrink", "0")
-    r.setStyle(summaryNode, "width", "366")  # 390 - 12*2 outer padding
     s.summaryNode = summaryNode
 
     let row = r.createElement("span")

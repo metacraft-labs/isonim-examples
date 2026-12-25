@@ -59,7 +59,7 @@ when defined(macosx):
     when defined(cocoaGui):
       import isonim_cocoa/appkit/window as cocoa_window
       createRoot proc(dispose: proc()) =
-        let appVm = newTaskAppVM()
+        let appVm = newTaskAppVM(newTaskStore())
         let root = runTaskApp(appVm)
         discard cocoa_window.sharedApplication()
         let win = cocoa_window.newNSWindow(100.0, 100.0, 800.0, 600.0)
@@ -67,13 +67,13 @@ when defined(macosx):
         cocoa_window.setContentView(win, root)
         cocoa_window.makeKeyAndOrderFront(win)
         echo "Cocoa window mounted; entering NSApplication run loop."
-        echo "(Close the window to terminate. RS-M5 supplies the ",
-             "streaming/headless capture path.)"
+        echo "(Close the window to terminate. For headless capture, run ",
+             "the editor's Cocoa launcher, built by `just build-backends-macos`.)"
         cocoa_window.nsAppRun()
         dispose()
     else:
       createRoot proc(dispose: proc()) =
-        let appVm = newTaskAppVM()
+        let appVm = newTaskAppVM(newTaskStore())
         let root = runTaskApp(appVm)
         let r = CocoaRenderer()
         echo "Task app Cocoa mounted; root.childCount=", r.childCount(root)

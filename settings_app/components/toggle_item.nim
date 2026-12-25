@@ -1,12 +1,10 @@
 ## settings_app/components/toggle_item.nim — Layer-2 shared component.
 ##
-## EX-M17: the toggle component now passes `vmRef` + `itemId` to the
-## leaf rather than a one-shot `value` + `onChange` pair. The leaf
-## subscribes to `vmRef.toggleValue(itemId)` via `createRenderEffect`
-## so programmatic VM mutations (e.g. fake_db's `saveSetting` success
-## refreshing the resource snapshot) propagate to the DOM without a
-## re-mount. This is the load-bearing fix for the EX-M16 review's
-## architectural note — see the milestone tracker for the rationale.
+## The toggle component passes `vmRef` + `itemId` to the leaf rather
+## than a one-shot `value` + `onChange` pair. The leaf subscribes to
+## `vmRef.toggleValue(itemId)` via `createRenderEffect` so programmatic
+## VM mutations (a save answered, and the values read again) propagate
+## to the DOM without a re-mount.
 ##
 ## Leaf surface required in scope at the include site (all per-
 ## platform; never imported here):

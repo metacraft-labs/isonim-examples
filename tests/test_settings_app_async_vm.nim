@@ -1,11 +1,10 @@
-## test_settings_app_async_vm — EX-M17 strong integration test for the
-## SettingsVM async lifecycle, including the load-bearing per-item leaf
+## test_settings_app_async_vm — strong integration test for the
+## SettingsVM async lifecycle over the settings services, including the load-bearing per-item leaf
 ## subscription assertion.
 ##
 ## The "per_item_leaf_subscription_reflects_programmatic_mutation" case
-## here is the explicit verification of the EX-M16 review's
-## architectural note: after a programmatic VM mutation (e.g. fake_db's
-## refresh path firing after a save success), the leaf's DOM attribute
+## here is the explicit verification that after a programmatic VM
+## mutation (the values read again once a save is answered), the leaf's DOM attribute
 ## must reflect the new value WITHOUT a re-mount. We use the web
 ## leaves' `MockRenderer` for the assertion because they are the
 ## simplest to introspect.
@@ -15,7 +14,6 @@ import std/[options, tables, unittest]
 import nim_everywhere
 
 import isonim/core/signals
-import isonim/core/resource
 import isonim/core/owner
 import isonim/testing/mock_dom
 
@@ -29,18 +27,18 @@ import ./helpers/async_drive
 # ---------------------------------------------------------------------------
 
 proc seedDriver(drv: AsyncDriver) =
-  drv.db.seedSettings(buildDemoSettingsCatalog())
+  drv.seedSettings(buildDemoSettingsCatalog())
 
-suite "EX-M17: SettingsVM with fake_db":
+suite "SettingsVM over the settings services":
 
-  test "initial load transitions rsPending to rsReady":
+  test "initial load transitions loading to ready":
     let drv = newAsyncDriver()
     defer: drv.shutdown()
     drv.seedDriver()
-    let vm = newSettingsVM(drv.db)
-    check vm.catalogResource.state.val == rsPending
+    let vm = newSettingsVM(drv.settingsServices, drv.settingsCatalog)
+    check vm.valuesState.val == SettingsLoadState.loading
     drv.flush()
-    check vm.catalogResource.state.val == rsReady
+    check vm.valuesState.val == SettingsLoadState.ready
     check vm.toggleValue("appearance.dark_mode") == false
     check vm.numberValue("appearance.font_size") == 14
     check vm.choiceValue("appearance.theme") == "Default"
@@ -49,7 +47,7 @@ suite "EX-M17: SettingsVM with fake_db":
     let drv = newAsyncDriver()
     defer: drv.shutdown()
     drv.seedDriver()
-    let vm = newSettingsVM(drv.db)
+    let vm = newSettingsVM(drv.settingsServices, drv.settingsCatalog)
     drv.flush()
     check vm.pendingOps.val == 0
     discard vm.setToggle("appearance.dark_mode", true)
@@ -63,7 +61,7 @@ suite "EX-M17: SettingsVM with fake_db":
     let drv = newAsyncDriver()
     defer: drv.shutdown()
     drv.seedDriver()
-    let vm = newSettingsVM(drv.db)
+    let vm = newSettingsVM(drv.settingsServices, drv.settingsCatalog)
     drv.flush()
     discard vm.setNumber("appearance.font_size", 5)  # below min=10
     drv.flush()
@@ -76,7 +74,7 @@ suite "EX-M17: SettingsVM with fake_db":
     let drv = newAsyncDriver()
     defer: drv.shutdown()
     drv.seedDriver()
-    let vm = newSettingsVM(drv.db)
+    let vm = newSettingsVM(drv.settingsServices, drv.settingsCatalog)
     drv.flush()
     let before = vm.pendingOps.val
     let ok = vm.setChoice("appearance.theme", "Invalid")
@@ -88,26 +86,26 @@ suite "EX-M17: SettingsVM with fake_db":
     let drv = newAsyncDriver()
     defer: drv.shutdown()
     drv.seedDriver()
-    let vm = newSettingsVM(drv.db)
+    let vm = newSettingsVM(drv.settingsServices, drv.settingsCatalog)
     drv.flush()
-    drv.db.scriptFailure("saveSetting", times = 1)
+    drv.scriptFailure("saveSetting", times = 1)
     discard vm.setToggle("appearance.dark_mode", true)
     drv.flush()
     check vm.lastError.val.isSome
     check vm.toggleValue("appearance.dark_mode") == false  # unchanged
 
   test "per_item_leaf_subscription_reflects_programmatic_mutation":
-    ## EX-M17 load-bearing assertion. Mount a single toggleLeaf wired
+    ## Load-bearing assertion. Mount a single toggleLeaf wired
     ## to a SettingsVM toggle item, then programmatically call
     ## vm.setToggle(id, true) and drive the resulting async path
-    ## through fake_db. After the resource refresh resolves, the
+    ## through the services. After the values are read again, the
     ## leaf's `data-value` attribute MUST read "true" — without
     ## re-mounting the node.
     let drv = newAsyncDriver()
     defer: drv.shutdown()
     drv.seedDriver()
     createRoot do (dispose: proc()):
-      let vm = newSettingsVM(drv.db)
+      let vm = newSettingsVM(drv.settingsServices, drv.settingsCatalog)
       drv.flush()
       let r = MockRenderer()
       let leaf = web_leaves.toggleLeaf(r, vm, "appearance.dark_mode")
@@ -116,8 +114,8 @@ suite "EX-M17: SettingsVM with fake_db":
 
       # Programmatic mutation — not driven by the leaf's click handler.
       discard vm.setToggle("appearance.dark_mode", true)
-      # The async path: vm.setToggle -> db.saveSetting -> refresh ->
-      # db.loadSettings -> snapshot data update -> the createRenderEffect
+      # The async path: vm.setToggle -> services.saveSetting -> refresh ->
+      # services.loadSettings -> values update -> the createRenderEffect
       # over vm.toggleValue() fires -> the leaf's data-value flips.
       drv.flush()
 
@@ -136,7 +134,7 @@ suite "EX-M17: SettingsVM with fake_db":
     defer: drv.shutdown()
     drv.seedDriver()
     createRoot do (dispose: proc()):
-      let vm = newSettingsVM(drv.db)
+      let vm = newSettingsVM(drv.settingsServices, drv.settingsCatalog)
       drv.flush()
       let r = MockRenderer()
       let leaf = web_leaves.numberLeaf(r, vm, "appearance.font_size",
@@ -153,7 +151,7 @@ suite "EX-M17: SettingsVM with fake_db":
     defer: drv.shutdown()
     drv.seedDriver()
     createRoot do (dispose: proc()):
-      let vm = newSettingsVM(drv.db)
+      let vm = newSettingsVM(drv.settingsServices, drv.settingsCatalog)
       drv.flush()
       let r = MockRenderer()
       let leaf = web_leaves.choiceLeaf(r, vm, "appearance.theme",
@@ -169,7 +167,7 @@ suite "EX-M17: SettingsVM with fake_db":
     let drv = newAsyncDriver()
     defer: drv.shutdown()
     drv.seedDriver()
-    let vm = newSettingsVM(drv.db)
+    let vm = newSettingsVM(drv.settingsServices, drv.settingsCatalog)
     drv.flush()
     # Mutate everything.
     discard vm.setToggle("appearance.dark_mode", true); drv.flush()
@@ -188,7 +186,7 @@ suite "EX-M17: SettingsVM with fake_db":
     let drv = newAsyncDriver()
     defer: drv.shutdown()
     drv.seedDriver()
-    let vm = newSettingsVM(drv.db)
+    let vm = newSettingsVM(drv.settingsServices, drv.settingsCatalog)
     drv.flush()
     let before = vm.pendingOps.val
     discard vm.setActiveGroup("editor")

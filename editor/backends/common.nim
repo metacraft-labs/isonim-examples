@@ -26,6 +26,9 @@ type
     width*: int
     height*: int
     fps*: int
+    maxFrames*: int   ## Frames each connection gets before the bridge
+                      ## closes it; 0 (the default) = unlimited. For tests,
+                      ## which then count frames instead of timing them.
     staticDir*: string
     demo*: string     ## "task" | "settings" — selects which demo to mount.
     encoder*: string  ## EPP-M5 + ELT-M8: encoder selection.
@@ -67,6 +70,7 @@ proc parseLauncherArgs*(backendOverride: string;
     width: 0,
     height: 0,
     fps: 12,
+    maxFrames: 0,
     staticDir: "static",
     demo: defaultDemo,
     encoder: "",
@@ -86,6 +90,8 @@ proc parseLauncherArgs*(backendOverride: string;
       inc i; result.height = parseInt(paramStr(i))
     of "--fps":
       inc i; result.fps = parseInt(paramStr(i))
+    of "--max-frames":
+      inc i; result.maxFrames = max(0, parseInt(paramStr(i)))
     of "--static":
       inc i; result.staticDir = paramStr(i)
     of "--component":
@@ -111,6 +117,8 @@ proc parseLauncherArgs*(backendOverride: string;
         result.demo = arg.substr(len("--demo="))
       elif arg == "--demo":
         inc i; result.demo = paramStr(i)
+      elif arg.startsWith("--max-frames="):
+        result.maxFrames = max(0, parseInt(arg.substr(len("--max-frames="))))
       elif arg.startsWith("--encoder="):
         result.encoder = arg.substr(len("--encoder="))
       elif arg.startsWith("--bitrate="):
@@ -187,7 +195,8 @@ proc runDemoBridgeWith*(cfg: LauncherConfig; source: AnyFrameSource;
                        capturePath: string = "";
                        encoder: Option[EncoderKind] = none(EncoderKind);
                        encoderHandle: H264EncoderHandle = nil;
-                       streamElementTreeDelta: bool = false) =
+                       streamElementTreeDelta: bool = false;
+                       frameSourceTag: string = "") =
   ## Boot the WebSocket bridge against an already-constructed frame
   ## source. Launchers call this after they've assembled a real demo
   ## frame source (TUI rasterizer / GPUI adapter / Freya adapter / web
@@ -234,12 +243,13 @@ proc runDemoBridgeWith*(cfg: LauncherConfig; source: AnyFrameSource;
     staticDir: resolveStaticDir(cfg.staticDir),
     backend: cfg.backend,
     frameIntervalMs: max(1, 1000 div cfg.fps),
-    maxFrames: 0,
+    maxFrames: cfg.maxFrames,
     inputSink: sink,
     frameSource: source,
     elementTree: elementTree,
     streamElementTreeDelta: streamElementTreeDelta,
     capturePath: capturePath,
+    frameSourceTag: frameSourceTag,
     encoder: resolvedEncoder,
     encoderHandle: encoderHandle,
     encoderWebpCompressionLevel: cfg.webpCompressionLevel)

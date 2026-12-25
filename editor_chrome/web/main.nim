@@ -4,9 +4,9 @@
 ## Wires the shared VM + view template to the web leaves and exposes
 ## ``buildChromeIconsApp`` for tests + the editor-instance launcher.
 ## The chrome-icons demo is preview-only — no event listeners are
-## installed by the leaves (the editor's in-iframe schema picker is a
-## separate, in-document ``<select>`` element wired via vanilla JS in
-## the preview hook).
+## installed by the leaves. The editor shows it live
+## (``editor/chrome_mount.nim``), one story per editor state
+## (``editor_chrome/editor_states.nim``).
 
 import isonim/testing/mock_dom
 
@@ -21,16 +21,7 @@ proc buildChromeIconsApp*(r: MockRenderer;
                           v: ChromeIconsReactiveVM): MockNode =
   ## Build the chrome-icons showcase tree and return the root node.
   ## Tests call this directly when they already own a renderer.
-  let bundle = ChromeIconsLeaves[MockRenderer, MockNode](
-    createBar:      chromeIconsCreateBar,
-    createButton:   chromeIconsCreateButton,
-    setSvgContent:  chromeIconsSetSvgContent,
-    setActive:      chromeIconsSetActive,
-    addStatusDot:   chromeIconsAddStatusDot,
-    createLegend:   chromeIconsCreateLegend,
-    appendChild:    chromeIconsAppendChild,
-    createRoot:     chromeIconsCreateRoot)
-  renderChromeIconsView(r, v, bundle)
+  renderChromeIconsView(r, v, chromeIconsWebLeaves())
 
 when isMainModule:
   let v = createChromeIconsVM()

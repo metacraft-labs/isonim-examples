@@ -2,6 +2,17 @@
 
 set shell := ["bash", "-eu", "-o", "pipefail", "-c"]
 
+# `{{rq}}`: the RunQuota bridge (see runquota.just). `build` and `test` run the
+# Reprobuild graph in `repro.nim`, which leases every action itself; every other
+# recipe that runs `nim`, `node`, `npx` or `nix build` itself puts `{{rq}}` in
+# front of that command, so it takes a lease from the host's shared budget
+# where RunQuota is installed and runs unchanged where it is not. The editor's
+# long-running server (`editor-serve`, `editor-serve-all`) is not prefixed: it
+# would hold a lease for as long as it serves; the builds those recipes run
+# first take their own. `just test-runquota-bridge` checks that each bridged
+# recipe does.
+import 'runquota.just'
+
 alias t := test
 alias fmt := format
 
@@ -18,31 +29,25 @@ nim-flags := "--styleCheck:usages --styleCheck:error"
 # excluded by anchoring the glob at the `tests/` root).
 tests := `find tests -maxdepth 1 -type f -name 'test_*.nim' | sort | tr '\n' ' '`
 
-# Runs EVERY entry and reports at the end. `set shell := [... -e ...]`
-# above would otherwise abort this loop at the FIRST failing file, hiding
-# every later result behind whichever test happens to sort first --
-# swapping one mask (the pre-pipefail `tee` that discarded exit codes) for
-# another. Failures are collected, not discarded: the recipe still exits
-# non-zero, and it names every file that failed.
+# Build through the Reprobuild graph (`repro.nim`), which takes a RunQuota
+# lease for each action: every test binary of the `tests` list at each point
+# `test-orc` runs (orc release and debug), the async-perf backend variant and
+# the JS test bundles. The demo launchers are built by `just build-backends`.
 build:
-    #!/usr/bin/env bash
-    set -euo pipefail
-    mkdir -p test-logs
-    echo "isonim-examples has no demo binaries yet - EX-M1+ will add them."
-    failed=()
-    for t in {{tests}}; do
-      echo "Building $t"
-      if ! nim c {{nim-flags}} {{src-paths}} --mm:orc -d:release \
-          -o:"test-logs/$(basename "$t" .nim)" "$t" 2>&1 | tee -a test-logs/build.log; then
-        failed+=("$t")
-      fi
-    done
-    if [ ${#failed[@]} -gt 0 ]; then
-      printf '%s\n' "${#failed[@]} file(s) FAILED:" "${failed[@]}" >&2
-      exit 1
-    fi
+    repro build
 
-test: test-orc test-async-perf-matrix
+# Run every test through the Reprobuild graph (`repro test`). It runs what
+# `test-matrix` runs: each test of the `tests` list at the `test-orc` points,
+# the async-perf backend matrix and `test-js`. `repro.nim` reads those
+# recipes from this file and refuses to evaluate when it cannot model one of
+# their lines, so a test added here runs under `just test` too.
+test:
+    repro test
+
+# The same tests as `test`, compiled and run directly with the compiler in the
+# dev shell (no `repro` needed): the recipe `just test` was before it ran the
+# graph. Each compile and run takes a RunQuota lease through `{{rq}}`.
+test-matrix: test-orc test-async-perf-matrix test-js
 
 # Runs EVERY entry and reports at the end. `set shell := [... -e ...]`
 # above would otherwise abort this loop at the FIRST failing file, hiding
@@ -57,7 +62,7 @@ test-unit:
     failed=()
     for t in {{tests}}; do
       echo "[unit] $t"
-      if ! nim c {{nim-flags}} {{src-paths}} --mm:orc -d:release -r "$t" 2>&1 | tee -a test-logs/test-unit.log; then
+      if ! {{rq}} nim c {{nim-flags}} {{src-paths}} --mm:orc -d:release -r "$t" 2>&1 | tee -a test-logs/test-unit.log; then
         failed+=("$t")
       fi
     done
@@ -79,7 +84,7 @@ test-integration:
     failed=()
     for t in {{tests}}; do
       echo "[integration] $t"
-      if ! nim c {{nim-flags}} {{src-paths}} --mm:orc -d:release --threads:on -r "$t" 2>&1 | tee -a test-logs/test-integration.log; then
+      if ! {{rq}} nim c {{nim-flags}} {{src-paths}} --mm:orc -d:release --threads:on -r "$t" 2>&1 | tee -a test-logs/test-integration.log; then
         failed+=("$t")
       fi
     done
@@ -101,7 +106,35 @@ test-refc:
 test-threads-off:
     just _matrix orc release off
 
-test-all: test-orc test-arc test-refc test-threads-off
+test-all: test-orc test-arc test-refc test-threads-off test-js
+
+# The tests written for the JS target, compiled with `nim js -d:nodejs` and
+# run under Node through isonim's `tools/run_nim_js_test.py`, which fails the
+# run on a failure marker in the output as well as on a non-zero exit (Nim's
+# JS unittest does not reliably set the exit code). The list is explicit
+# rather than the `tests` glob because the other tests are synchronous C
+# tests, written for and run by the native recipes above, not for JS. Add a
+# test here when it is written to run on JS.
+js-tests := "tests/test_actions_save_and_build.nim"
+
+# Runs EVERY entry and reports at the end, like the C recipes above.
+test-js:
+    #!/usr/bin/env bash
+    set -euo pipefail
+    mkdir -p test-logs build/js-tests
+    failed=()
+    for t in {{js-tests}}; do
+      echo "[js/node] $t"
+      out="build/js-tests/$(basename "$t" .nim).js"
+      if ! { {{rq}} nim js -d:nodejs {{nim-flags}} {{src-paths}} --out:"$out" "$t" \
+             && python3 ../isonim/tools/run_nim_js_test.py "$out"; } 2>&1 | tee -a test-logs/test-js.log; then
+        failed+=("$t")
+      fi
+    done
+    if [ ${#failed[@]} -gt 0 ]; then
+      printf '%s\n' "${#failed[@]} file(s) FAILED:" "${failed[@]}" >&2
+      exit 1
+    fi
 
 # --- EX-M18: fake-time async perf demo, across the native async backends ---
 #
@@ -116,20 +149,20 @@ test-all: test-orc test-arc test-refc test-threads-off
 # nim-everywhere's own `test-async-*` recipes.
 
 test-async-perf:
-    nim c {{nim-flags}} {{src-paths}} --mm:orc -d:release \
+    {{rq}} nim c {{nim-flags}} {{src-paths}} --mm:orc -d:release \
         -r tests/test_async_perf_demo.nim
 
 test-async-perf-asyncdispatch:
-    nim c {{nim-flags}} {{src-paths}} --mm:orc -d:release \
+    {{rq}} nim c {{nim-flags}} {{src-paths}} --mm:orc -d:release \
         -d:asyncBackend=asyncdispatch \
         -r tests/test_async_perf_demo.nim
 
 # chronos is an optional dep — gate behind a `nim check` probe so the
 # matrix degrades gracefully when chronos isn't on the nimble path.
 test-async-perf-chronos:
-    @if nim check --hints:off {{src-paths}} -d:asyncBackend=chronos \
+    @if {{rq}} nim check --hints:off {{src-paths}} -d:asyncBackend=chronos \
         tests/test_async_perf_demo.nim >/dev/null 2>&1; then \
-      nim c {{nim-flags}} {{src-paths}} --mm:orc -d:release \
+      {{rq}} nim c {{nim-flags}} {{src-paths}} --mm:orc -d:release \
           -d:asyncBackend=chronos \
           -r tests/test_async_perf_demo.nim; \
     else \
@@ -151,7 +184,7 @@ _matrix mm mode threads:
     failed=()
     for t in {{tests}}; do
       echo "[{{mm}}/{{mode}}/threads:{{threads}}] $t"
-      if ! nim c {{nim-flags}} {{src-paths}} --mm:{{mm}} -d:{{mode}} --threads:{{threads}} -r "$t" 2>&1 | tee -a test-logs/{{mm}}-{{mode}}-threads-{{threads}}.log; then
+      if ! {{rq}} nim c {{nim-flags}} {{src-paths}} --mm:{{mm}} -d:{{mode}} --threads:{{threads}} -r "$t" 2>&1 | tee -a test-logs/{{mm}}-{{mode}}-threads-{{threads}}.log; then
         failed+=("$t")
       fi
     done
@@ -160,7 +193,7 @@ _matrix mm mode threads:
       exit 1
     fi
 
-lint: lint-nim lint-nix lint-markdown
+lint: lint-nim lint-nix lint-markdown lint-justfile
 
 # Runs EVERY entry and reports at the end. `set shell := [... -e ...]`
 # above would otherwise abort this loop at the FIRST failing file, hiding
@@ -175,7 +208,7 @@ lint-nim:
     failed=()
     for t in {{tests}}; do
       echo "Checking $t"
-      if ! nim check {{nim-flags}} {{src-paths}} --mm:orc "$t" 2>&1 | tee -a test-logs/lint-nim.log; then
+      if ! {{rq}} nim check {{nim-flags}} {{src-paths}} --mm:orc "$t" 2>&1 | tee -a test-logs/lint-nim.log; then
         failed+=("$t")
       fi
     done
@@ -194,6 +227,14 @@ lint-markdown:
       echo "markdownlint-cli2 not available; skipping"; \
     fi
 
+# The recipe graph as `just` parses it: every recipe that runs something from
+# `tests/browser`, or a script under `tools/` that loads Playwright, must
+# depend on `browser-deps`, which installs its `node_modules`, and those
+# scripts must load Playwright from there
+# (`tests/test_browser_deps_recipes.sh`).
+lint-justfile:
+    bash tests/test_browser_deps_recipes.sh
+
 format: format-nim format-nix
 
 format-nim:
@@ -210,7 +251,7 @@ bump-version version:
     sed -i 's/^version[[:space:]]*=.*/version       = "{{version}}"/' isonim_examples.nimble
 
 bench *FLAGS:
-    @echo "isonim-examples has no benchmark suite yet - cross-renderer parity benches will land in a follow-up milestone."
+    @echo "isonim-examples has no benchmark suite yet."
 
 bench-quick:
     just bench --quick
@@ -224,15 +265,27 @@ clean:
 # demo binaries built natively from this repo. The bundle is served on
 # port 8091 (8090 is the upstream wanderlust editor in `isonim`).
 
+# isonim-tui's tree-sitter grammar archive,
+# `../isonim-tui/build/grammars/libisonim_tui_grammars.a`, which isonim-tui's
+# `treesitter_ffi.nim` hands the linker of every binary that links
+# `isonim_tui` (the TUI launchers here). isonim-tui's own `grammars` recipe
+# builds it once per checkout and leaves an up-to-date archive alone, so a
+# recipe that depends on this costs nothing after the first run. The
+# Reprobuild graph (`just build`, `just test`) builds the same archive through
+# isonim-tui's typed edges; only the recipes that run `nim c` on a launcher
+# themselves need this one.
+tui-grammars:
+    just --justfile ../isonim-tui/Justfile --working-directory ../isonim-tui grammars
+
 # Build per-backend demo binaries. RS-M13: the default fan-out is now
 # `tui_term` (D/M/P xterm.js transport on port 8112) + web + gpui +
 # freya. The legacy pixel TUI launcher (`tui.nim`) is deprecated and
 # only built under `build-backends-dev-pixel-tui` for one release
 # cycle of legacy support.
-build-backends:
+build-backends: tui-grammars
     @mkdir -p build/backends
     @echo "[build-backends] isonim-examples-tui-term"
-    nim c {{nim-flags}} {{src-paths}} --mm:orc -d:release --threads:on \
+    {{rq}} nim c {{nim-flags}} {{src-paths}} --mm:orc -d:release --threads:on \
         -o:build/backends/isonim-examples-tui-term \
         editor/backends/tui_term.nim 2>&1 | tee -a test-logs/build-backends.log
     @# RS-M14 Phase 2: the GPUI launcher routes through Zed's
@@ -256,7 +309,7 @@ build-backends:
       if [ "$renderer" = "gpui" ] && [ "$(uname -s)" = "Darwin" ]; then \
         extra_flags="-d:useGpuiHeadless"; \
       fi; \
-      nim c {{nim-flags}} {{src-paths}} --mm:orc -d:release --threads:on \
+      {{rq}} nim c {{nim-flags}} {{src-paths}} --mm:orc -d:release --threads:on \
           $extra_flags \
           -o:build/backends/isonim-examples-$renderer \
           editor/backends/$renderer.nim 2>&1 | tee -a test-logs/build-backends.log; \
@@ -267,10 +320,10 @@ build-backends:
 # producible for one release cycle so consumers of the older bridge
 # port (8102) have a migration window. The `tui_adapter.nim` source
 # carries a `{.deprecated.}` pragma — `nim c` warns on every build.
-build-backends-dev-pixel-tui:
+build-backends-dev-pixel-tui: tui-grammars
     @mkdir -p build/backends
     @echo "[build-backends-dev-pixel-tui] isonim-examples-tui (deprecated)"
-    nim c {{nim-flags}} {{src-paths}} --mm:orc -d:release --threads:on \
+    {{rq}} nim c {{nim-flags}} {{src-paths}} --mm:orc -d:release --threads:on \
         -o:build/backends/isonim-examples-tui \
         editor/backends/tui.nim 2>&1 | tee -a test-logs/build-backends.log
 
@@ -288,7 +341,7 @@ build-backends-dev-pixel-tui:
 build-backends-macos:
     @mkdir -p build/backends
     @echo "[build-backends-macos] isonim-examples-cocoa"
-    nim c {{nim-flags}} {{src-paths}} --mm:orc -d:release --threads:on \
+    {{rq}} nim c {{nim-flags}} {{src-paths}} --mm:orc -d:release --threads:on \
         -o:build/backends/isonim-examples-cocoa \
         editor/backends/cocoa.nim 2>&1 | tee -a test-logs/build-backends.log
 
@@ -305,7 +358,7 @@ build-backends-macos:
 build-backends-android:
     @mkdir -p build/backends
     @echo "[build-backends-android] isonim-examples-android"
-    nim c {{nim-flags}} {{src-paths}} --mm:orc -d:release --threads:on \
+    {{rq}} nim c {{nim-flags}} {{src-paths}} --mm:orc -d:release --threads:on \
         -d:mockJni \
         -o:build/backends/isonim-examples-android \
         editor/backends/android.nim 2>&1 | tee -a test-logs/build-backends.log
@@ -324,7 +377,7 @@ build-backends-android:
 build-backends-ios:
     @mkdir -p build/backends
     @echo "[build-backends-ios] isonim-examples-ios"
-    nim c {{nim-flags}} {{src-paths}} --mm:orc -d:release --threads:on \
+    {{rq}} nim c {{nim-flags}} {{src-paths}} --mm:orc -d:release --threads:on \
         -o:build/backends/isonim-examples-ios \
         editor/backends/ios.nim 2>&1 | tee -a test-logs/build-backends.log
 
@@ -341,10 +394,10 @@ build-backends-ios:
 # only rebuilds when those inputs change.
 editor-build:
     @mkdir -p build/editor build/editor/vendor
-    nim js -o:build/editor/editor.js editor/main.nim
+    {{rq}} nim js -o:build/editor/editor.js editor/main.nim
     cp editor/index.html build/editor/index.html
     @echo "[editor-build] pulling editor-vendor bundle from Nix"
-    @vendor_out=$(nix --extra-experimental-features 'nix-command flakes' \
+    @vendor_out=$({{rq}} nix --extra-experimental-features 'nix-command flakes' \
         build --no-link --print-out-paths \
         ../isonim#editor-vendor); \
      cp -L "$vendor_out/tiptap.umd.js" build/editor/vendor/tiptap.umd.js; \
@@ -357,20 +410,23 @@ editor-build:
                 build/editor/vendor/MANIFEST.txt
     @echo "Built: build/editor/ - open build/editor/index.html"
 
-# Serve the editor at http://localhost:8091, proxying /bridge/<backend>
-# WebSocket connections to the per-backend launcher ports. Same-origin
-# proxying lets a remote browser reach the launchers through one port
-# without exposing 8102-8106 directly.
+# Serve the editor at http://127.0.0.1:8091, proxying /bridge/<backend>
+# WebSocket connections to the per-backend launcher ports. The server
+# listens on loopback only; from another machine, reach it through
+# `ssh -L 8091:127.0.0.1:8091 <host>`. The tui-term preview needs the
+# launcher's token file in ISONIM_TUI_TERM_TOKEN_FILE (`editor-serve-all`
+# sets it up).
 editor-serve: editor-build build-backends
-    @echo "Serving editor on http://0.0.0.0:8091 (with /bridge/* WS proxy)"
+    @echo "Serving editor on http://127.0.0.1:8091 (with /bridge/* WS proxy)"
     node tools/editor-server.mjs
 
 # Like `editor-serve` but also background-starts the per-backend
 # launcher subprocesses so the live preview pane actually streams
 # frames. Without the launchers, the editor's `/bridge/<backend>` WS
 # proxy connects to a port with no listener and the preview renders
-# black. The launchers bind to 127.0.0.1; the editor-server.mjs proxy
-# is the only LAN-facing listener.
+# black. The launchers and the editor-server.mjs proxy all bind to
+# 127.0.0.1. The tui-term launcher writes its launch token to a file in a
+# private temporary directory, and the proxy reads it from there.
 #
 # Cocoa launcher runs only on macOS; iOS/Android launchers are skipped
 # unconditionally (no simulator/device wiring). Ctrl-C in the editor
@@ -378,8 +434,13 @@ editor-serve: editor-build build-backends
 editor-serve-all: editor-build build-backends
     @echo "Starting per-backend launchers + editor-server.mjs (Ctrl-C to stop all)"
     @set -euo pipefail; \
-     trap 'kill 0 2>/dev/null; wait 2>/dev/null' EXIT INT TERM; \
+     tokdir=$(mktemp -d); \
+     trap 'kill 0 2>/dev/null; wait 2>/dev/null; rm -rf "$tokdir"' EXIT INT TERM; \
+     export ISONIM_TUI_TERM_TOKEN_FILE="$tokdir/tui-term.token"; \
      build/backends/isonim-examples-tui-term --port 8112 \
+       --token-file "$ISONIM_TUI_TERM_TOKEN_FILE" \
+       --allowed-origin http://127.0.0.1:8091 \
+       --allowed-origin http://localhost:8091 \
        > /tmp/isonim-launcher-tui-term.log 2>&1 & \
      build/backends/isonim-examples-gpui --port 8103 --demo task \
        > /tmp/isonim-launcher-gpui.log 2>&1 & \
@@ -393,27 +454,63 @@ editor-serve-all: editor-build build-backends
      echo "  launcher logs in /tmp/isonim-launcher-*.log"; \
      node tools/editor-server.mjs
 
+# Installs `tests/browser/node_modules` (Playwright) from the committed
+# `tests/browser/package-lock.json` with `npm ci`, for every recipe that runs
+# something from `tests/browser` and for the screenshot recipes, whose tool
+# loads Playwright from there (`tools/browser-playwright.mjs`). A checkout
+# that already has the Playwright runner (`node_modules/.bin/playwright`) is
+# left as it is, so this costs nothing after the first run; delete
+# `tests/browser/node_modules` to reinstall after the lock file changes.
+# `just lint-justfile` checks that each such recipe depends on it.
+browser-deps:
+    @test -x tests/browser/node_modules/.bin/playwright || (cd tests/browser && {{rq}} npm ci)
+
+# The conversation app's editor stories, mounted live over the stand-in
+# services. Needs only the editor bundle and its server (no launchers);
+# serves on port 8191. `browser-deps` installs the Playwright runner.
+test-browser-conversation: browser-deps editor-build
+    cd tests/browser && {{rq}} npx playwright test -c playwright.config.conversation.ts
+
+# The task app's editor stories, mounted live over the stand-in services.
+# Needs only the editor bundle and its server (no launchers); serves on
+# port 8192. `browser-deps` installs the Playwright runner.
+test-browser-task: browser-deps editor-build
+    cd tests/browser && {{rq}} npx playwright test -c playwright.config.task.ts
+
+# The settings app's editor stories, mounted live over the stand-in
+# services. Needs only the editor bundle and its server (no launchers);
+# serves on port 8193. `browser-deps` installs the Playwright runner.
+test-browser-settings: browser-deps editor-build
+    cd tests/browser && {{rq}} npx playwright test -c playwright.config.settings.ts
+
+# The editor-chrome showcase's stories, mounted live from their editor
+# states. Needs only the editor bundle and its server (no launchers);
+# serves on port 8194. `browser-deps` installs the Playwright runner.
+test-browser-chrome: browser-deps editor-build
+    cd tests/browser && {{rq}} npx playwright test -c playwright.config.chrome.ts
+
 # Screenshot all editor views at all sizes -> build/editor/screenshots/.
-editor-screenshot:
-    node tools/editor-screenshot.mjs
+# The screenshot recipes load Playwright from the install `browser-deps` makes.
+editor-screenshot: browser-deps
+    {{rq}} node tools/editor-screenshot.mjs
 
 # Screenshot a specific view (shell, sidebar-only, ...).
-editor-screenshot-view view:
-    node tools/editor-screenshot.mjs --view {{view}}
+editor-screenshot-view view: browser-deps
+    {{rq}} node tools/editor-screenshot.mjs --view {{view}}
 
 # Screenshot at a specific size (wide, laptop, ...).
-editor-screenshot-size size:
-    node tools/editor-screenshot.mjs --size {{size}}
+editor-screenshot-size size: browser-deps
+    {{rq}} node tools/editor-screenshot.mjs --size {{size}}
 
 # CHRM-M6: screenshot the gallery views (requires the isonim
 # dev shell because Postgres is only available there). The screenshot
 # tool's --view flag is single-valued; iterate per view so the daemon
 # is booted (and torn down) once per invocation against an isolated
 # ephemeral PG cluster.
-editor-screenshot-gallery *FLAGS:
+editor-screenshot-gallery *FLAGS: browser-deps
     @for view in gallery-empty-state gallery-grid gallery-full-tab gallery-compare; do \
       echo "[editor-screenshot-gallery] $view"; \
-      direnv exec ~/metacraft/isonim node tools/editor-screenshot.mjs \
+      {{rq}} direnv exec ~/metacraft/isonim node tools/editor-screenshot.mjs \
         --view $view {{FLAGS}} || exit 1; \
     done
 
@@ -433,6 +530,8 @@ editor-screenshot-gallery *FLAGS:
 #   - `just build-backends-macos`     (Cocoa launcher; macOS only)
 #   - `just editor-build`             (the JS bundle the screenshot
 #                                      tool serves on port 8091)
+#   - `just browser-deps`             (Playwright; a dependency, so
+#                                      the recipe installs it)
 #
 # Output: `screenshots/<screen>-<viewport>.png` at the repo root.
 # Viewports: shell-* captures wide / laptop / narrow; the other
@@ -446,7 +545,7 @@ editor-screenshot-gallery *FLAGS:
 # pre-existing legacy views (e.g. `story-selected-tui`) do not block
 # the gate — they remain reachable through the standalone
 # `editor-screenshot` recipe.
-test-editor-visual-gates: editor-build
+test-editor-visual-gates: browser-deps editor-build
     @rm -rf screenshots
     @mkdir -p screenshots
     @for view in shell story-selected sidebar-quick-nav \
@@ -455,7 +554,7 @@ test-editor-visual-gates: editor-build
                  canvas-preview-edit-mode \
                  canvas-preview-vector-dblclick-open; do \
       echo "[test-editor-visual-gates] $view"; \
-      node tools/editor-screenshot.mjs \
+      {{rq}} node tools/editor-screenshot.mjs \
           --no-build \
           --view $view \
           --out-dir screenshots || exit 1; \
@@ -465,3 +564,20 @@ test-editor-visual-gates: editor-build
 # Runs `nix develop`, so it is not part of the in-shell test recipes.
 test-dev-shell:
     bash tests/test_dev_shell_writes_nothing_elsewhere.sh
+
+# The flake's package (`nix build .#default`), as CI's `nix-build` job runs it.
+# Through `{{rq}}` the build takes a RunQuota lease, and RunQuota's nix adapter
+# bounds its jobs and cores to the grant; without RunQuota it is the plain
+# `nix build`.
+nix-build:
+    {{rq}} nix build .#default
+
+# The gate for the `{{rq}}` bridge: every bridged recipe above takes a lease
+# for each heavy command, and two sessions at once stay inside one budget
+# (`tests/test_runquota_bridge.sh`, with stand-in tools and a private RunQuota
+# daemon); then the same run with `{{rq}}` stripped from the Justfile, which
+# must fail. Needs `runquota` with the `run` verb and `runquotad` on PATH (or
+# in RUNQUOTA_BIN_DIR).
+test-runquota-bridge:
+    bash tests/test_runquota_bridge.sh --require
+    bash tests/test_runquota_bridge.sh --require --mutate-drop-bridge

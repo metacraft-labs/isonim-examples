@@ -1,0 +1,850 @@
+=== Task App / Pages / Inbox / loading
+<div> class="task-app" {background-color: #0F1117; color: #E8E9F0; display: flex; flex-direction: column; font-family: -apple-system, BlinkMacSystemFont, 'Inter', 'Segoe UI', system-ui, sans-serif; gap: 12px; min-height: 100%; padding: 16px}
+  <div> class="task-input" {align-items: center; background-color: #1d1d28; border: 1px solid #25263A; border-radius: 10px; display: flex; gap: 10px; padding: 12px 16px}
+    <input> placeholder="New task..." type="text" value="" {background-color: transparent; border: 0; color: #E8E9F0; flex: 1; font-family: inherit; font-size: 14px; outline: none}
+    <button> {background: #7c7aed; background-color: #7c7aed; border: none; border-radius: 6px; color: #FFFFFF; cursor: pointer; font-family: inherit; font-size: 13px; font-weight: 600; min-width: 110px; padding: 8px 16px; text-align: center} on(click*1)
+      "Add Task"
+  <div> class="filter-bar" {align-self: flex-start; display: flex; gap: 6px}
+    <button> aria-pressed="true" data-filter="all" {background-color: #7c7aed; border: 1px solid #7c7aed; border-radius: 6px; color: #FFFFFF; cursor: pointer; font-family: inherit; font-size: 12px; font-weight: 500; min-width: 80px; padding: 4px 12px; text-align: center} on(click*1)
+      "All"
+    <button> data-filter="active" {background-color: transparent; border: 1px solid rgba(255, 255, 255, 0.08); border-radius: 6px; color: #A0A2B0; cursor: pointer; font-family: inherit; font-size: 12px; font-weight: 500; min-width: 80px; padding: 4px 12px; text-align: center} on(click*1)
+      "Active"
+    <button> data-filter="completed" {background-color: transparent; border: 1px solid rgba(255, 255, 255, 0.08); border-radius: 6px; color: #A0A2B0; cursor: pointer; font-family: inherit; font-size: 12px; font-weight: 500; min-width: 80px; padding: 4px 12px; text-align: center} on(click*1)
+      "Completed"
+  <div> class="task-list-area" {display: flex; flex-direction: column; gap: 8px}
+    <div> class="task-list-body"
+      <div> aria-busy="true" data-testid="task-list-loading" {display: flex; flex-direction: column; gap: 8px}
+        <div> class="task-row-skeleton" {background-color: #1d1d28; border: 1px solid #25263A; border-radius: 8px; height: 20px; padding: 12px 16px}
+        <div> class="task-row-skeleton" {background-color: #1d1d28; border: 1px solid #25263A; border-radius: 8px; height: 20px; padding: 12px 16px}
+        <div> class="task-row-skeleton" {background-color: #1d1d28; border: 1px solid #25263A; border-radius: 8px; height: 20px; padding: 12px 16px}
+    <div> data-testid="write-error" role="status" {align-items: center; color: #f87171; display: none; font-size: 13px; gap: 12px}
+      <span>
+        ""
+      <button> data-testid="dismiss-write-error" on(click*1)
+        "Dismiss"
+  <footer> class="task-summary" {align-items: center; border-top: 1px solid #25263A; color: #A0A2B0; display: flex; font-size: 12px; justify-content: space-between; margin-top: 4px; padding-top: 12px}
+    <span>
+      "0 of 0 remaining"
+=== Task App / Pages / Inbox / settled
+<div> class="task-app" {background-color: #0F1117; color: #E8E9F0; display: flex; flex-direction: column; font-family: -apple-system, BlinkMacSystemFont, 'Inter', 'Segoe UI', system-ui, sans-serif; gap: 12px; min-height: 100%; padding: 16px}
+  <div> class="task-input" {align-items: center; background-color: #1d1d28; border: 1px solid #25263A; border-radius: 10px; display: flex; gap: 10px; padding: 12px 16px}
+    <input> placeholder="New task..." type="text" value="" {background-color: transparent; border: 0; color: #E8E9F0; flex: 1; font-family: inherit; font-size: 14px; outline: none}
+    <button> {background: #7c7aed; background-color: #7c7aed; border: none; border-radius: 6px; color: #FFFFFF; cursor: pointer; font-family: inherit; font-size: 13px; font-weight: 600; min-width: 110px; padding: 8px 16px; text-align: center} on(click*1)
+      "Add Task"
+  <div> class="filter-bar" {align-self: flex-start; display: flex; gap: 6px}
+    <button> aria-pressed="true" data-filter="all" {background-color: #7c7aed; border: 1px solid #7c7aed; border-radius: 6px; color: #FFFFFF; cursor: pointer; font-family: inherit; font-size: 12px; font-weight: 500; min-width: 80px; padding: 4px 12px; text-align: center} on(click*1)
+      "All"
+    <button> data-filter="active" {background-color: transparent; border: 1px solid rgba(255, 255, 255, 0.08); border-radius: 6px; color: #A0A2B0; cursor: pointer; font-family: inherit; font-size: 12px; font-weight: 500; min-width: 80px; padding: 4px 12px; text-align: center} on(click*1)
+      "Active"
+    <button> data-filter="completed" {background-color: transparent; border: 1px solid rgba(255, 255, 255, 0.08); border-radius: 6px; color: #A0A2B0; cursor: pointer; font-family: inherit; font-size: 12px; font-weight: 500; min-width: 80px; padding: 4px 12px; text-align: center} on(click*1)
+      "Completed"
+  <div> class="task-list-area" {display: flex; flex-direction: column; gap: 8px}
+    <div> class="task-list-body"
+      <ul> class="task-list" {display: flex; flex-direction: column; gap: 8px; list-style: none; margin: 0; padding: 0}
+        <li> data-task-id="1" {align-items: center; background-color: #1d1d28; border: 1px solid #25263A; border-radius: 8px; display: flex; gap: 12px; list-style: none; padding: 12px 16px}
+          <button> {align-items: center; background-color: transparent; border: 1px solid rgba(255, 255, 255, 0.20); border-radius: 5px; color: transparent; cursor: pointer; display: inline-flex; flex-shrink: 0; font-size: 12px; font-weight: 700; height: 20px; justify-content: center; padding: 0; width: 20px} on(click*1)
+            ""
+          <span> {color: #E8E9F0; flex: 1; font-size: 14px; line-height: 1.4; text-decoration: none}
+            "Buy groceries"
+          <button> {background-color: transparent; border: 0; border-radius: 4px; color: #A0A2B0; cursor: pointer; flex-shrink: 0; font-size: 16px; height: 20px; line-height: 1; padding: 0; width: 20px} on(click*1)
+            "×"
+        <li> data-task-id="2" {align-items: center; background-color: #1d1d28; border: 1px solid #25263A; border-radius: 8px; display: flex; gap: 12px; list-style: none; padding: 12px 16px}
+          <button> {align-items: center; background-color: transparent; border: 1px solid rgba(255, 255, 255, 0.20); border-radius: 5px; color: transparent; cursor: pointer; display: inline-flex; flex-shrink: 0; font-size: 12px; font-weight: 700; height: 20px; justify-content: center; padding: 0; width: 20px} on(click*1)
+            ""
+          <span> {color: #E8E9F0; flex: 1; font-size: 14px; line-height: 1.4; text-decoration: none}
+            "Walk the dog"
+          <button> {background-color: transparent; border: 0; border-radius: 4px; color: #A0A2B0; cursor: pointer; flex-shrink: 0; font-size: 16px; height: 20px; line-height: 1; padding: 0; width: 20px} on(click*1)
+            "×"
+        <li> data-task-id="3" {align-items: center; background-color: #1d1d28; border: 1px solid #25263A; border-radius: 8px; display: flex; gap: 12px; list-style: none; padding: 12px 16px}
+          <button> {align-items: center; background-color: transparent; border: 1px solid rgba(255, 255, 255, 0.20); border-radius: 5px; color: transparent; cursor: pointer; display: inline-flex; flex-shrink: 0; font-size: 12px; font-weight: 700; height: 20px; justify-content: center; padding: 0; width: 20px} on(click*1)
+            ""
+          <span> {color: #E8E9F0; flex: 1; font-size: 14px; line-height: 1.4; text-decoration: none}
+            "Ship the release"
+          <button> {background-color: transparent; border: 0; border-radius: 4px; color: #A0A2B0; cursor: pointer; flex-shrink: 0; font-size: 16px; height: 20px; line-height: 1; padding: 0; width: 20px} on(click*1)
+            "×"
+    <div> data-testid="write-error" role="status" {align-items: center; color: #f87171; display: none; font-size: 13px; gap: 12px}
+      <span>
+        ""
+      <button> data-testid="dismiss-write-error" on(click*1)
+        "Dismiss"
+  <footer> class="task-summary" {align-items: center; border-top: 1px solid #25263A; color: #A0A2B0; display: flex; font-size: 12px; justify-content: space-between; margin-top: 4px; padding-top: 12px}
+    <span>
+      "3 of 3 remaining"
+=== Task App / Pages / Inbox / completed filter
+<div> class="task-app" {background-color: #0F1117; color: #E8E9F0; display: flex; flex-direction: column; font-family: -apple-system, BlinkMacSystemFont, 'Inter', 'Segoe UI', system-ui, sans-serif; gap: 12px; min-height: 100%; padding: 16px}
+  <div> class="task-input" {align-items: center; background-color: #1d1d28; border: 1px solid #25263A; border-radius: 10px; display: flex; gap: 10px; padding: 12px 16px}
+    <input> placeholder="New task..." type="text" value="" {background-color: transparent; border: 0; color: #E8E9F0; flex: 1; font-family: inherit; font-size: 14px; outline: none}
+    <button> {background: #7c7aed; background-color: #7c7aed; border: none; border-radius: 6px; color: #FFFFFF; cursor: pointer; font-family: inherit; font-size: 13px; font-weight: 600; min-width: 110px; padding: 8px 16px; text-align: center} on(click*1)
+      "Add Task"
+  <div> class="filter-bar" {align-self: flex-start; display: flex; gap: 6px}
+    <button> data-filter="all" {background-color: transparent; border: 1px solid rgba(255, 255, 255, 0.08); border-radius: 6px; color: #A0A2B0; cursor: pointer; font-family: inherit; font-size: 12px; font-weight: 500; min-width: 80px; padding: 4px 12px; text-align: center} on(click*1)
+      "All"
+    <button> data-filter="active" {background-color: transparent; border: 1px solid rgba(255, 255, 255, 0.08); border-radius: 6px; color: #A0A2B0; cursor: pointer; font-family: inherit; font-size: 12px; font-weight: 500; min-width: 80px; padding: 4px 12px; text-align: center} on(click*1)
+      "Active"
+    <button> aria-pressed="true" data-filter="completed" {background-color: #7c7aed; border: 1px solid #7c7aed; border-radius: 6px; color: #FFFFFF; cursor: pointer; font-family: inherit; font-size: 12px; font-weight: 500; min-width: 80px; padding: 4px 12px; text-align: center} on(click*1)
+      "Completed"
+  <div> class="task-list-area" {display: flex; flex-direction: column; gap: 8px}
+    <div> class="task-list-body"
+      <ul> class="task-list" {display: flex; flex-direction: column; gap: 8px; list-style: none; margin: 0; padding: 0}
+        <li> {background-color: #1d1d28; border: 1px solid #25263A; border-radius: 8px; color: #A0A2B0; font-style: italic; list-style: none; padding: 12px 16px}
+          "(no completed tasks)"
+    <div> data-testid="write-error" role="status" {align-items: center; color: #f87171; display: none; font-size: 13px; gap: 12px}
+      <span>
+        ""
+      <button> data-testid="dismiss-write-error" on(click*1)
+        "Dismiss"
+  <footer> class="task-summary" {align-items: center; border-top: 1px solid #25263A; color: #A0A2B0; display: flex; font-size: 12px; justify-content: space-between; margin-top: 4px; padding-top: 12px}
+    <span>
+      "3 of 3 remaining"
+=== Task App / Pages / Inbox / first task toggled
+<div> class="task-app" {background-color: #0F1117; color: #E8E9F0; display: flex; flex-direction: column; font-family: -apple-system, BlinkMacSystemFont, 'Inter', 'Segoe UI', system-ui, sans-serif; gap: 12px; min-height: 100%; padding: 16px}
+  <div> class="task-input" {align-items: center; background-color: #1d1d28; border: 1px solid #25263A; border-radius: 10px; display: flex; gap: 10px; padding: 12px 16px}
+    <input> placeholder="New task..." type="text" value="" {background-color: transparent; border: 0; color: #E8E9F0; flex: 1; font-family: inherit; font-size: 14px; outline: none}
+    <button> {background: #7c7aed; background-color: #7c7aed; border: none; border-radius: 6px; color: #FFFFFF; cursor: pointer; font-family: inherit; font-size: 13px; font-weight: 600; min-width: 110px; padding: 8px 16px; text-align: center} on(click*1)
+      "Add Task"
+  <div> class="filter-bar" {align-self: flex-start; display: flex; gap: 6px}
+    <button> aria-pressed="true" data-filter="all" {background-color: #7c7aed; border: 1px solid #7c7aed; border-radius: 6px; color: #FFFFFF; cursor: pointer; font-family: inherit; font-size: 12px; font-weight: 500; min-width: 80px; padding: 4px 12px; text-align: center} on(click*1)
+      "All"
+    <button> data-filter="active" {background-color: transparent; border: 1px solid rgba(255, 255, 255, 0.08); border-radius: 6px; color: #A0A2B0; cursor: pointer; font-family: inherit; font-size: 12px; font-weight: 500; min-width: 80px; padding: 4px 12px; text-align: center} on(click*1)
+      "Active"
+    <button> data-filter="completed" {background-color: transparent; border: 1px solid rgba(255, 255, 255, 0.08); border-radius: 6px; color: #A0A2B0; cursor: pointer; font-family: inherit; font-size: 12px; font-weight: 500; min-width: 80px; padding: 4px 12px; text-align: center} on(click*1)
+      "Completed"
+  <div> class="task-list-area" {display: flex; flex-direction: column; gap: 8px}
+    <div> class="task-list-body"
+      <ul> class="task-list" {display: flex; flex-direction: column; gap: 8px; list-style: none; margin: 0; padding: 0}
+        <li> data-task-id="1" {align-items: center; background-color: #1d1d28; border: 1px solid #25263A; border-radius: 8px; display: flex; gap: 12px; list-style: none; padding: 12px 16px}
+          <button> {align-items: center; background-color: #7c7aed; border: 1px solid #7c7aed; border-radius: 5px; color: #FFFFFF; cursor: pointer; display: inline-flex; flex-shrink: 0; font-size: 12px; font-weight: 700; height: 20px; justify-content: center; padding: 0; width: 20px} on(click*1)
+            "✓"
+          <span> {color: #A0A2B0; flex: 1; font-size: 14px; line-height: 1.4; text-decoration: line-through}
+            "Buy groceries"
+          <button> {background-color: transparent; border: 0; border-radius: 4px; color: #A0A2B0; cursor: pointer; flex-shrink: 0; font-size: 16px; height: 20px; line-height: 1; padding: 0; width: 20px} on(click*1)
+            "×"
+        <li> data-task-id="2" {align-items: center; background-color: #1d1d28; border: 1px solid #25263A; border-radius: 8px; display: flex; gap: 12px; list-style: none; padding: 12px 16px}
+          <button> {align-items: center; background-color: transparent; border: 1px solid rgba(255, 255, 255, 0.20); border-radius: 5px; color: transparent; cursor: pointer; display: inline-flex; flex-shrink: 0; font-size: 12px; font-weight: 700; height: 20px; justify-content: center; padding: 0; width: 20px} on(click*1)
+            ""
+          <span> {color: #E8E9F0; flex: 1; font-size: 14px; line-height: 1.4; text-decoration: none}
+            "Walk the dog"
+          <button> {background-color: transparent; border: 0; border-radius: 4px; color: #A0A2B0; cursor: pointer; flex-shrink: 0; font-size: 16px; height: 20px; line-height: 1; padding: 0; width: 20px} on(click*1)
+            "×"
+        <li> data-task-id="3" {align-items: center; background-color: #1d1d28; border: 1px solid #25263A; border-radius: 8px; display: flex; gap: 12px; list-style: none; padding: 12px 16px}
+          <button> {align-items: center; background-color: transparent; border: 1px solid rgba(255, 255, 255, 0.20); border-radius: 5px; color: transparent; cursor: pointer; display: inline-flex; flex-shrink: 0; font-size: 12px; font-weight: 700; height: 20px; justify-content: center; padding: 0; width: 20px} on(click*1)
+            ""
+          <span> {color: #E8E9F0; flex: 1; font-size: 14px; line-height: 1.4; text-decoration: none}
+            "Ship the release"
+          <button> {background-color: transparent; border: 0; border-radius: 4px; color: #A0A2B0; cursor: pointer; flex-shrink: 0; font-size: 16px; height: 20px; line-height: 1; padding: 0; width: 20px} on(click*1)
+            "×"
+    <div> data-testid="write-error" role="status" {align-items: center; color: #f87171; display: none; font-size: 13px; gap: 12px}
+      <span>
+        ""
+      <button> data-testid="dismiss-write-error" on(click*1)
+        "Dismiss"
+  <footer> class="task-summary" {align-items: center; border-top: 1px solid #25263A; color: #A0A2B0; display: flex; font-size: 12px; justify-content: space-between; margin-top: 4px; padding-top: 12px}
+    <span>
+      "2 of 3 remaining"
+=== Task App / Pages / Inbox / with a draft
+<div> class="task-app" {background-color: #0F1117; color: #E8E9F0; display: flex; flex-direction: column; font-family: -apple-system, BlinkMacSystemFont, 'Inter', 'Segoe UI', system-ui, sans-serif; gap: 12px; min-height: 100%; padding: 16px}
+  <div> class="task-input" {align-items: center; background-color: #1d1d28; border: 1px solid #25263A; border-radius: 10px; display: flex; gap: 10px; padding: 12px 16px}
+    <input> placeholder="New task..." type="text" value="buy milk" {background-color: transparent; border: 0; color: #E8E9F0; flex: 1; font-family: inherit; font-size: 14px; outline: none} text="buy milk"
+    <button> {background: #7c7aed; background-color: #7c7aed; border: none; border-radius: 6px; color: #FFFFFF; cursor: pointer; font-family: inherit; font-size: 13px; font-weight: 600; min-width: 110px; padding: 8px 16px; text-align: center} on(click*1)
+      "Add Task"
+  <div> class="filter-bar" {align-self: flex-start; display: flex; gap: 6px}
+    <button> aria-pressed="true" data-filter="all" {background-color: #7c7aed; border: 1px solid #7c7aed; border-radius: 6px; color: #FFFFFF; cursor: pointer; font-family: inherit; font-size: 12px; font-weight: 500; min-width: 80px; padding: 4px 12px; text-align: center} on(click*1)
+      "All"
+    <button> data-filter="active" {background-color: transparent; border: 1px solid rgba(255, 255, 255, 0.08); border-radius: 6px; color: #A0A2B0; cursor: pointer; font-family: inherit; font-size: 12px; font-weight: 500; min-width: 80px; padding: 4px 12px; text-align: center} on(click*1)
+      "Active"
+    <button> data-filter="completed" {background-color: transparent; border: 1px solid rgba(255, 255, 255, 0.08); border-radius: 6px; color: #A0A2B0; cursor: pointer; font-family: inherit; font-size: 12px; font-weight: 500; min-width: 80px; padding: 4px 12px; text-align: center} on(click*1)
+      "Completed"
+  <div> class="task-list-area" {display: flex; flex-direction: column; gap: 8px}
+    <div> class="task-list-body"
+      <ul> class="task-list" {display: flex; flex-direction: column; gap: 8px; list-style: none; margin: 0; padding: 0}
+        <li> data-task-id="1" {align-items: center; background-color: #1d1d28; border: 1px solid #25263A; border-radius: 8px; display: flex; gap: 12px; list-style: none; padding: 12px 16px}
+          <button> {align-items: center; background-color: #7c7aed; border: 1px solid #7c7aed; border-radius: 5px; color: #FFFFFF; cursor: pointer; display: inline-flex; flex-shrink: 0; font-size: 12px; font-weight: 700; height: 20px; justify-content: center; padding: 0; width: 20px} on(click*1)
+            "✓"
+          <span> {color: #A0A2B0; flex: 1; font-size: 14px; line-height: 1.4; text-decoration: line-through}
+            "Buy groceries"
+          <button> {background-color: transparent; border: 0; border-radius: 4px; color: #A0A2B0; cursor: pointer; flex-shrink: 0; font-size: 16px; height: 20px; line-height: 1; padding: 0; width: 20px} on(click*1)
+            "×"
+        <li> data-task-id="2" {align-items: center; background-color: #1d1d28; border: 1px solid #25263A; border-radius: 8px; display: flex; gap: 12px; list-style: none; padding: 12px 16px}
+          <button> {align-items: center; background-color: transparent; border: 1px solid rgba(255, 255, 255, 0.20); border-radius: 5px; color: transparent; cursor: pointer; display: inline-flex; flex-shrink: 0; font-size: 12px; font-weight: 700; height: 20px; justify-content: center; padding: 0; width: 20px} on(click*1)
+            ""
+          <span> {color: #E8E9F0; flex: 1; font-size: 14px; line-height: 1.4; text-decoration: none}
+            "Walk the dog"
+          <button> {background-color: transparent; border: 0; border-radius: 4px; color: #A0A2B0; cursor: pointer; flex-shrink: 0; font-size: 16px; height: 20px; line-height: 1; padding: 0; width: 20px} on(click*1)
+            "×"
+        <li> data-task-id="3" {align-items: center; background-color: #1d1d28; border: 1px solid #25263A; border-radius: 8px; display: flex; gap: 12px; list-style: none; padding: 12px 16px}
+          <button> {align-items: center; background-color: transparent; border: 1px solid rgba(255, 255, 255, 0.20); border-radius: 5px; color: transparent; cursor: pointer; display: inline-flex; flex-shrink: 0; font-size: 12px; font-weight: 700; height: 20px; justify-content: center; padding: 0; width: 20px} on(click*1)
+            ""
+          <span> {color: #E8E9F0; flex: 1; font-size: 14px; line-height: 1.4; text-decoration: none}
+            "Ship the release"
+          <button> {background-color: transparent; border: 0; border-radius: 4px; color: #A0A2B0; cursor: pointer; flex-shrink: 0; font-size: 16px; height: 20px; line-height: 1; padding: 0; width: 20px} on(click*1)
+            "×"
+    <div> data-testid="write-error" role="status" {align-items: center; color: #f87171; display: none; font-size: 13px; gap: 12px}
+      <span>
+        ""
+      <button> data-testid="dismiss-write-error" on(click*1)
+        "Dismiss"
+  <footer> class="task-summary" {align-items: center; border-top: 1px solid #25263A; color: #A0A2B0; display: flex; font-size: 12px; justify-content: space-between; margin-top: 4px; padding-top: 12px}
+    <span>
+      "2 of 3 remaining"
+=== Task App / Pages / Today / loading
+<div> class="task-app" {background-color: #0F1117; color: #E8E9F0; display: flex; flex-direction: column; font-family: -apple-system, BlinkMacSystemFont, 'Inter', 'Segoe UI', system-ui, sans-serif; gap: 12px; min-height: 100%; padding: 16px}
+  <div> class="task-input" {align-items: center; background-color: #1d1d28; border: 1px solid #25263A; border-radius: 10px; display: flex; gap: 10px; padding: 12px 16px}
+    <input> placeholder="New task..." type="text" value="" {background-color: transparent; border: 0; color: #E8E9F0; flex: 1; font-family: inherit; font-size: 14px; outline: none}
+    <button> {background: #7c7aed; background-color: #7c7aed; border: none; border-radius: 6px; color: #FFFFFF; cursor: pointer; font-family: inherit; font-size: 13px; font-weight: 600; min-width: 110px; padding: 8px 16px; text-align: center} on(click*1)
+      "Add Task"
+  <div> class="filter-bar" {align-self: flex-start; display: flex; gap: 6px}
+    <button> data-filter="all" {background-color: transparent; border: 1px solid rgba(255, 255, 255, 0.08); border-radius: 6px; color: #A0A2B0; cursor: pointer; font-family: inherit; font-size: 12px; font-weight: 500; min-width: 80px; padding: 4px 12px; text-align: center} on(click*1)
+      "All"
+    <button> aria-pressed="true" data-filter="active" {background-color: #7c7aed; border: 1px solid #7c7aed; border-radius: 6px; color: #FFFFFF; cursor: pointer; font-family: inherit; font-size: 12px; font-weight: 500; min-width: 80px; padding: 4px 12px; text-align: center} on(click*1)
+      "Active"
+    <button> data-filter="completed" {background-color: transparent; border: 1px solid rgba(255, 255, 255, 0.08); border-radius: 6px; color: #A0A2B0; cursor: pointer; font-family: inherit; font-size: 12px; font-weight: 500; min-width: 80px; padding: 4px 12px; text-align: center} on(click*1)
+      "Completed"
+  <div> class="task-list-area" {display: flex; flex-direction: column; gap: 8px}
+    <div> class="task-list-body"
+      <div> aria-busy="true" data-testid="task-list-loading" {display: flex; flex-direction: column; gap: 8px}
+        <div> class="task-row-skeleton" {background-color: #1d1d28; border: 1px solid #25263A; border-radius: 8px; height: 20px; padding: 12px 16px}
+        <div> class="task-row-skeleton" {background-color: #1d1d28; border: 1px solid #25263A; border-radius: 8px; height: 20px; padding: 12px 16px}
+        <div> class="task-row-skeleton" {background-color: #1d1d28; border: 1px solid #25263A; border-radius: 8px; height: 20px; padding: 12px 16px}
+    <div> data-testid="write-error" role="status" {align-items: center; color: #f87171; display: none; font-size: 13px; gap: 12px}
+      <span>
+        ""
+      <button> data-testid="dismiss-write-error" on(click*1)
+        "Dismiss"
+  <footer> class="task-summary" {align-items: center; border-top: 1px solid #25263A; color: #A0A2B0; display: flex; font-size: 12px; justify-content: space-between; margin-top: 4px; padding-top: 12px}
+    <span>
+      "0 of 0 remaining"
+=== Task App / Pages / Today / settled
+<div> class="task-app" {background-color: #0F1117; color: #E8E9F0; display: flex; flex-direction: column; font-family: -apple-system, BlinkMacSystemFont, 'Inter', 'Segoe UI', system-ui, sans-serif; gap: 12px; min-height: 100%; padding: 16px}
+  <div> class="task-input" {align-items: center; background-color: #1d1d28; border: 1px solid #25263A; border-radius: 10px; display: flex; gap: 10px; padding: 12px 16px}
+    <input> placeholder="New task..." type="text" value="" {background-color: transparent; border: 0; color: #E8E9F0; flex: 1; font-family: inherit; font-size: 14px; outline: none}
+    <button> {background: #7c7aed; background-color: #7c7aed; border: none; border-radius: 6px; color: #FFFFFF; cursor: pointer; font-family: inherit; font-size: 13px; font-weight: 600; min-width: 110px; padding: 8px 16px; text-align: center} on(click*1)
+      "Add Task"
+  <div> class="filter-bar" {align-self: flex-start; display: flex; gap: 6px}
+    <button> data-filter="all" {background-color: transparent; border: 1px solid rgba(255, 255, 255, 0.08); border-radius: 6px; color: #A0A2B0; cursor: pointer; font-family: inherit; font-size: 12px; font-weight: 500; min-width: 80px; padding: 4px 12px; text-align: center} on(click*1)
+      "All"
+    <button> aria-pressed="true" data-filter="active" {background-color: #7c7aed; border: 1px solid #7c7aed; border-radius: 6px; color: #FFFFFF; cursor: pointer; font-family: inherit; font-size: 12px; font-weight: 500; min-width: 80px; padding: 4px 12px; text-align: center} on(click*1)
+      "Active"
+    <button> data-filter="completed" {background-color: transparent; border: 1px solid rgba(255, 255, 255, 0.08); border-radius: 6px; color: #A0A2B0; cursor: pointer; font-family: inherit; font-size: 12px; font-weight: 500; min-width: 80px; padding: 4px 12px; text-align: center} on(click*1)
+      "Completed"
+  <div> class="task-list-area" {display: flex; flex-direction: column; gap: 8px}
+    <div> class="task-list-body"
+      <ul> class="task-list" {display: flex; flex-direction: column; gap: 8px; list-style: none; margin: 0; padding: 0}
+        <li> data-task-id="1" {align-items: center; background-color: #1d1d28; border: 1px solid #25263A; border-radius: 8px; display: flex; gap: 12px; list-style: none; padding: 12px 16px}
+          <button> {align-items: center; background-color: transparent; border: 1px solid rgba(255, 255, 255, 0.20); border-radius: 5px; color: transparent; cursor: pointer; display: inline-flex; flex-shrink: 0; font-size: 12px; font-weight: 700; height: 20px; justify-content: center; padding: 0; width: 20px} on(click*1)
+            ""
+          <span> {color: #E8E9F0; flex: 1; font-size: 14px; line-height: 1.4; text-decoration: none}
+            "Buy groceries"
+          <button> {background-color: transparent; border: 0; border-radius: 4px; color: #A0A2B0; cursor: pointer; flex-shrink: 0; font-size: 16px; height: 20px; line-height: 1; padding: 0; width: 20px} on(click*1)
+            "×"
+        <li> data-task-id="2" {align-items: center; background-color: #1d1d28; border: 1px solid #25263A; border-radius: 8px; display: flex; gap: 12px; list-style: none; padding: 12px 16px}
+          <button> {align-items: center; background-color: transparent; border: 1px solid rgba(255, 255, 255, 0.20); border-radius: 5px; color: transparent; cursor: pointer; display: inline-flex; flex-shrink: 0; font-size: 12px; font-weight: 700; height: 20px; justify-content: center; padding: 0; width: 20px} on(click*1)
+            ""
+          <span> {color: #E8E9F0; flex: 1; font-size: 14px; line-height: 1.4; text-decoration: none}
+            "Walk the dog"
+          <button> {background-color: transparent; border: 0; border-radius: 4px; color: #A0A2B0; cursor: pointer; flex-shrink: 0; font-size: 16px; height: 20px; line-height: 1; padding: 0; width: 20px} on(click*1)
+            "×"
+        <li> data-task-id="3" {align-items: center; background-color: #1d1d28; border: 1px solid #25263A; border-radius: 8px; display: flex; gap: 12px; list-style: none; padding: 12px 16px}
+          <button> {align-items: center; background-color: transparent; border: 1px solid rgba(255, 255, 255, 0.20); border-radius: 5px; color: transparent; cursor: pointer; display: inline-flex; flex-shrink: 0; font-size: 12px; font-weight: 700; height: 20px; justify-content: center; padding: 0; width: 20px} on(click*1)
+            ""
+          <span> {color: #E8E9F0; flex: 1; font-size: 14px; line-height: 1.4; text-decoration: none}
+            "Ship the release"
+          <button> {background-color: transparent; border: 0; border-radius: 4px; color: #A0A2B0; cursor: pointer; flex-shrink: 0; font-size: 16px; height: 20px; line-height: 1; padding: 0; width: 20px} on(click*1)
+            "×"
+    <div> data-testid="write-error" role="status" {align-items: center; color: #f87171; display: none; font-size: 13px; gap: 12px}
+      <span>
+        ""
+      <button> data-testid="dismiss-write-error" on(click*1)
+        "Dismiss"
+  <footer> class="task-summary" {align-items: center; border-top: 1px solid #25263A; color: #A0A2B0; display: flex; font-size: 12px; justify-content: space-between; margin-top: 4px; padding-top: 12px}
+    <span>
+      "3 of 3 remaining"
+=== Task App / Pages / Completed / loading
+<div> class="task-app" {background-color: #0F1117; color: #E8E9F0; display: flex; flex-direction: column; font-family: -apple-system, BlinkMacSystemFont, 'Inter', 'Segoe UI', system-ui, sans-serif; gap: 12px; min-height: 100%; padding: 16px}
+  <div> class="task-input" {align-items: center; background-color: #1d1d28; border: 1px solid #25263A; border-radius: 10px; display: flex; gap: 10px; padding: 12px 16px}
+    <input> placeholder="New task..." type="text" value="" {background-color: transparent; border: 0; color: #E8E9F0; flex: 1; font-family: inherit; font-size: 14px; outline: none}
+    <button> {background: #7c7aed; background-color: #7c7aed; border: none; border-radius: 6px; color: #FFFFFF; cursor: pointer; font-family: inherit; font-size: 13px; font-weight: 600; min-width: 110px; padding: 8px 16px; text-align: center} on(click*1)
+      "Add Task"
+  <div> class="filter-bar" {align-self: flex-start; display: flex; gap: 6px}
+    <button> data-filter="all" {background-color: transparent; border: 1px solid rgba(255, 255, 255, 0.08); border-radius: 6px; color: #A0A2B0; cursor: pointer; font-family: inherit; font-size: 12px; font-weight: 500; min-width: 80px; padding: 4px 12px; text-align: center} on(click*1)
+      "All"
+    <button> data-filter="active" {background-color: transparent; border: 1px solid rgba(255, 255, 255, 0.08); border-radius: 6px; color: #A0A2B0; cursor: pointer; font-family: inherit; font-size: 12px; font-weight: 500; min-width: 80px; padding: 4px 12px; text-align: center} on(click*1)
+      "Active"
+    <button> aria-pressed="true" data-filter="completed" {background-color: #7c7aed; border: 1px solid #7c7aed; border-radius: 6px; color: #FFFFFF; cursor: pointer; font-family: inherit; font-size: 12px; font-weight: 500; min-width: 80px; padding: 4px 12px; text-align: center} on(click*1)
+      "Completed"
+  <div> class="task-list-area" {display: flex; flex-direction: column; gap: 8px}
+    <div> class="task-list-body"
+      <div> aria-busy="true" data-testid="task-list-loading" {display: flex; flex-direction: column; gap: 8px}
+        <div> class="task-row-skeleton" {background-color: #1d1d28; border: 1px solid #25263A; border-radius: 8px; height: 20px; padding: 12px 16px}
+        <div> class="task-row-skeleton" {background-color: #1d1d28; border: 1px solid #25263A; border-radius: 8px; height: 20px; padding: 12px 16px}
+        <div> class="task-row-skeleton" {background-color: #1d1d28; border: 1px solid #25263A; border-radius: 8px; height: 20px; padding: 12px 16px}
+    <div> data-testid="write-error" role="status" {align-items: center; color: #f87171; display: none; font-size: 13px; gap: 12px}
+      <span>
+        ""
+      <button> data-testid="dismiss-write-error" on(click*1)
+        "Dismiss"
+  <footer> class="task-summary" {align-items: center; border-top: 1px solid #25263A; color: #A0A2B0; display: flex; font-size: 12px; justify-content: space-between; margin-top: 4px; padding-top: 12px}
+    <span>
+      "0 of 0 remaining"
+=== Task App / Pages / Completed / settled
+<div> class="task-app" {background-color: #0F1117; color: #E8E9F0; display: flex; flex-direction: column; font-family: -apple-system, BlinkMacSystemFont, 'Inter', 'Segoe UI', system-ui, sans-serif; gap: 12px; min-height: 100%; padding: 16px}
+  <div> class="task-input" {align-items: center; background-color: #1d1d28; border: 1px solid #25263A; border-radius: 10px; display: flex; gap: 10px; padding: 12px 16px}
+    <input> placeholder="New task..." type="text" value="" {background-color: transparent; border: 0; color: #E8E9F0; flex: 1; font-family: inherit; font-size: 14px; outline: none}
+    <button> {background: #7c7aed; background-color: #7c7aed; border: none; border-radius: 6px; color: #FFFFFF; cursor: pointer; font-family: inherit; font-size: 13px; font-weight: 600; min-width: 110px; padding: 8px 16px; text-align: center} on(click*1)
+      "Add Task"
+  <div> class="filter-bar" {align-self: flex-start; display: flex; gap: 6px}
+    <button> data-filter="all" {background-color: transparent; border: 1px solid rgba(255, 255, 255, 0.08); border-radius: 6px; color: #A0A2B0; cursor: pointer; font-family: inherit; font-size: 12px; font-weight: 500; min-width: 80px; padding: 4px 12px; text-align: center} on(click*1)
+      "All"
+    <button> data-filter="active" {background-color: transparent; border: 1px solid rgba(255, 255, 255, 0.08); border-radius: 6px; color: #A0A2B0; cursor: pointer; font-family: inherit; font-size: 12px; font-weight: 500; min-width: 80px; padding: 4px 12px; text-align: center} on(click*1)
+      "Active"
+    <button> aria-pressed="true" data-filter="completed" {background-color: #7c7aed; border: 1px solid #7c7aed; border-radius: 6px; color: #FFFFFF; cursor: pointer; font-family: inherit; font-size: 12px; font-weight: 500; min-width: 80px; padding: 4px 12px; text-align: center} on(click*1)
+      "Completed"
+  <div> class="task-list-area" {display: flex; flex-direction: column; gap: 8px}
+    <div> class="task-list-body"
+      <ul> class="task-list" {display: flex; flex-direction: column; gap: 8px; list-style: none; margin: 0; padding: 0}
+        <li> data-task-id="1" {align-items: center; background-color: #1d1d28; border: 1px solid #25263A; border-radius: 8px; display: flex; gap: 12px; list-style: none; padding: 12px 16px}
+          <button> {align-items: center; background-color: #7c7aed; border: 1px solid #7c7aed; border-radius: 5px; color: #FFFFFF; cursor: pointer; display: inline-flex; flex-shrink: 0; font-size: 12px; font-weight: 700; height: 20px; justify-content: center; padding: 0; width: 20px} on(click*1)
+            "✓"
+          <span> {color: #A0A2B0; flex: 1; font-size: 14px; line-height: 1.4; text-decoration: line-through}
+            "Buy groceries"
+          <button> {background-color: transparent; border: 0; border-radius: 4px; color: #A0A2B0; cursor: pointer; flex-shrink: 0; font-size: 16px; height: 20px; line-height: 1; padding: 0; width: 20px} on(click*1)
+            "×"
+        <li> data-task-id="2" {align-items: center; background-color: #1d1d28; border: 1px solid #25263A; border-radius: 8px; display: flex; gap: 12px; list-style: none; padding: 12px 16px}
+          <button> {align-items: center; background-color: #7c7aed; border: 1px solid #7c7aed; border-radius: 5px; color: #FFFFFF; cursor: pointer; display: inline-flex; flex-shrink: 0; font-size: 12px; font-weight: 700; height: 20px; justify-content: center; padding: 0; width: 20px} on(click*1)
+            "✓"
+          <span> {color: #A0A2B0; flex: 1; font-size: 14px; line-height: 1.4; text-decoration: line-through}
+            "Walk the dog"
+          <button> {background-color: transparent; border: 0; border-radius: 4px; color: #A0A2B0; cursor: pointer; flex-shrink: 0; font-size: 16px; height: 20px; line-height: 1; padding: 0; width: 20px} on(click*1)
+            "×"
+        <li> data-task-id="3" {align-items: center; background-color: #1d1d28; border: 1px solid #25263A; border-radius: 8px; display: flex; gap: 12px; list-style: none; padding: 12px 16px}
+          <button> {align-items: center; background-color: #7c7aed; border: 1px solid #7c7aed; border-radius: 5px; color: #FFFFFF; cursor: pointer; display: inline-flex; flex-shrink: 0; font-size: 12px; font-weight: 700; height: 20px; justify-content: center; padding: 0; width: 20px} on(click*1)
+            "✓"
+          <span> {color: #A0A2B0; flex: 1; font-size: 14px; line-height: 1.4; text-decoration: line-through}
+            "Ship the release"
+          <button> {background-color: transparent; border: 0; border-radius: 4px; color: #A0A2B0; cursor: pointer; flex-shrink: 0; font-size: 16px; height: 20px; line-height: 1; padding: 0; width: 20px} on(click*1)
+            "×"
+    <div> data-testid="write-error" role="status" {align-items: center; color: #f87171; display: none; font-size: 13px; gap: 12px}
+      <span>
+        ""
+      <button> data-testid="dismiss-write-error" on(click*1)
+        "Dismiss"
+  <footer> class="task-summary" {align-items: center; border-top: 1px solid #25263A; color: #A0A2B0; display: flex; font-size: 12px; justify-content: space-between; margin-top: 4px; padding-top: 12px}
+    <span>
+      "0 of 3 remaining"
+=== Task App / Pages / Empty (4G) / loading
+<div> class="task-app" {background-color: #0F1117; color: #E8E9F0; display: flex; flex-direction: column; font-family: -apple-system, BlinkMacSystemFont, 'Inter', 'Segoe UI', system-ui, sans-serif; gap: 12px; min-height: 100%; padding: 16px}
+  <div> class="task-input" {align-items: center; background-color: #1d1d28; border: 1px solid #25263A; border-radius: 10px; display: flex; gap: 10px; padding: 12px 16px}
+    <input> placeholder="New task..." type="text" value="" {background-color: transparent; border: 0; color: #E8E9F0; flex: 1; font-family: inherit; font-size: 14px; outline: none}
+    <button> {background: #7c7aed; background-color: #7c7aed; border: none; border-radius: 6px; color: #FFFFFF; cursor: pointer; font-family: inherit; font-size: 13px; font-weight: 600; min-width: 110px; padding: 8px 16px; text-align: center} on(click*1)
+      "Add Task"
+  <div> class="filter-bar" {align-self: flex-start; display: flex; gap: 6px}
+    <button> aria-pressed="true" data-filter="all" {background-color: #7c7aed; border: 1px solid #7c7aed; border-radius: 6px; color: #FFFFFF; cursor: pointer; font-family: inherit; font-size: 12px; font-weight: 500; min-width: 80px; padding: 4px 12px; text-align: center} on(click*1)
+      "All"
+    <button> data-filter="active" {background-color: transparent; border: 1px solid rgba(255, 255, 255, 0.08); border-radius: 6px; color: #A0A2B0; cursor: pointer; font-family: inherit; font-size: 12px; font-weight: 500; min-width: 80px; padding: 4px 12px; text-align: center} on(click*1)
+      "Active"
+    <button> data-filter="completed" {background-color: transparent; border: 1px solid rgba(255, 255, 255, 0.08); border-radius: 6px; color: #A0A2B0; cursor: pointer; font-family: inherit; font-size: 12px; font-weight: 500; min-width: 80px; padding: 4px 12px; text-align: center} on(click*1)
+      "Completed"
+  <div> class="task-list-area" {display: flex; flex-direction: column; gap: 8px}
+    <div> class="task-list-body"
+      <div> aria-busy="true" data-testid="task-list-loading" {display: flex; flex-direction: column; gap: 8px}
+        <div> class="task-row-skeleton" {background-color: #1d1d28; border: 1px solid #25263A; border-radius: 8px; height: 20px; padding: 12px 16px}
+        <div> class="task-row-skeleton" {background-color: #1d1d28; border: 1px solid #25263A; border-radius: 8px; height: 20px; padding: 12px 16px}
+        <div> class="task-row-skeleton" {background-color: #1d1d28; border: 1px solid #25263A; border-radius: 8px; height: 20px; padding: 12px 16px}
+    <div> data-testid="write-error" role="status" {align-items: center; color: #f87171; display: none; font-size: 13px; gap: 12px}
+      <span>
+        ""
+      <button> data-testid="dismiss-write-error" on(click*1)
+        "Dismiss"
+  <footer> class="task-summary" {align-items: center; border-top: 1px solid #25263A; color: #A0A2B0; display: flex; font-size: 12px; justify-content: space-between; margin-top: 4px; padding-top: 12px}
+    <span>
+      "0 of 0 remaining"
+=== Task App / Pages / Empty (4G) / settled
+<div> class="task-app" {background-color: #0F1117; color: #E8E9F0; display: flex; flex-direction: column; font-family: -apple-system, BlinkMacSystemFont, 'Inter', 'Segoe UI', system-ui, sans-serif; gap: 12px; min-height: 100%; padding: 16px}
+  <div> class="task-input" {align-items: center; background-color: #1d1d28; border: 1px solid #25263A; border-radius: 10px; display: flex; gap: 10px; padding: 12px 16px}
+    <input> placeholder="New task..." type="text" value="" {background-color: transparent; border: 0; color: #E8E9F0; flex: 1; font-family: inherit; font-size: 14px; outline: none}
+    <button> {background: #7c7aed; background-color: #7c7aed; border: none; border-radius: 6px; color: #FFFFFF; cursor: pointer; font-family: inherit; font-size: 13px; font-weight: 600; min-width: 110px; padding: 8px 16px; text-align: center} on(click*1)
+      "Add Task"
+  <div> class="filter-bar" {align-self: flex-start; display: flex; gap: 6px}
+    <button> aria-pressed="true" data-filter="all" {background-color: #7c7aed; border: 1px solid #7c7aed; border-radius: 6px; color: #FFFFFF; cursor: pointer; font-family: inherit; font-size: 12px; font-weight: 500; min-width: 80px; padding: 4px 12px; text-align: center} on(click*1)
+      "All"
+    <button> data-filter="active" {background-color: transparent; border: 1px solid rgba(255, 255, 255, 0.08); border-radius: 6px; color: #A0A2B0; cursor: pointer; font-family: inherit; font-size: 12px; font-weight: 500; min-width: 80px; padding: 4px 12px; text-align: center} on(click*1)
+      "Active"
+    <button> data-filter="completed" {background-color: transparent; border: 1px solid rgba(255, 255, 255, 0.08); border-radius: 6px; color: #A0A2B0; cursor: pointer; font-family: inherit; font-size: 12px; font-weight: 500; min-width: 80px; padding: 4px 12px; text-align: center} on(click*1)
+      "Completed"
+  <div> class="task-list-area" {display: flex; flex-direction: column; gap: 8px}
+    <div> class="task-list-body"
+      <ul> class="task-list" {display: flex; flex-direction: column; gap: 8px; list-style: none; margin: 0; padding: 0}
+        <li> {background-color: #1d1d28; border: 1px solid #25263A; border-radius: 8px; color: #A0A2B0; font-style: italic; list-style: none; padding: 12px 16px}
+          "(no tasks yet)"
+    <div> data-testid="write-error" role="status" {align-items: center; color: #f87171; display: none; font-size: 13px; gap: 12px}
+      <span>
+        ""
+      <button> data-testid="dismiss-write-error" on(click*1)
+        "Dismiss"
+  <footer> class="task-summary" {align-items: center; border-top: 1px solid #25263A; color: #A0A2B0; display: flex; font-size: 12px; justify-content: space-between; margin-top: 4px; padding-top: 12px}
+    <span>
+      "0 of 0 remaining"
+=== Task App / Pages / Inbox (slow 3G) / loading
+<div> class="task-app" {background-color: #0F1117; color: #E8E9F0; display: flex; flex-direction: column; font-family: -apple-system, BlinkMacSystemFont, 'Inter', 'Segoe UI', system-ui, sans-serif; gap: 12px; min-height: 100%; padding: 16px}
+  <div> class="task-input" {align-items: center; background-color: #1d1d28; border: 1px solid #25263A; border-radius: 10px; display: flex; gap: 10px; padding: 12px 16px}
+    <input> placeholder="New task..." type="text" value="" {background-color: transparent; border: 0; color: #E8E9F0; flex: 1; font-family: inherit; font-size: 14px; outline: none}
+    <button> {background: #7c7aed; background-color: #7c7aed; border: none; border-radius: 6px; color: #FFFFFF; cursor: pointer; font-family: inherit; font-size: 13px; font-weight: 600; min-width: 110px; padding: 8px 16px; text-align: center} on(click*1)
+      "Add Task"
+  <div> class="filter-bar" {align-self: flex-start; display: flex; gap: 6px}
+    <button> aria-pressed="true" data-filter="all" {background-color: #7c7aed; border: 1px solid #7c7aed; border-radius: 6px; color: #FFFFFF; cursor: pointer; font-family: inherit; font-size: 12px; font-weight: 500; min-width: 80px; padding: 4px 12px; text-align: center} on(click*1)
+      "All"
+    <button> data-filter="active" {background-color: transparent; border: 1px solid rgba(255, 255, 255, 0.08); border-radius: 6px; color: #A0A2B0; cursor: pointer; font-family: inherit; font-size: 12px; font-weight: 500; min-width: 80px; padding: 4px 12px; text-align: center} on(click*1)
+      "Active"
+    <button> data-filter="completed" {background-color: transparent; border: 1px solid rgba(255, 255, 255, 0.08); border-radius: 6px; color: #A0A2B0; cursor: pointer; font-family: inherit; font-size: 12px; font-weight: 500; min-width: 80px; padding: 4px 12px; text-align: center} on(click*1)
+      "Completed"
+  <div> class="task-list-area" {display: flex; flex-direction: column; gap: 8px}
+    <div> class="task-list-body"
+      <div> aria-busy="true" data-testid="task-list-loading" {display: flex; flex-direction: column; gap: 8px}
+        <div> class="task-row-skeleton" {background-color: #1d1d28; border: 1px solid #25263A; border-radius: 8px; height: 20px; padding: 12px 16px}
+        <div> class="task-row-skeleton" {background-color: #1d1d28; border: 1px solid #25263A; border-radius: 8px; height: 20px; padding: 12px 16px}
+        <div> class="task-row-skeleton" {background-color: #1d1d28; border: 1px solid #25263A; border-radius: 8px; height: 20px; padding: 12px 16px}
+    <div> data-testid="write-error" role="status" {align-items: center; color: #f87171; display: none; font-size: 13px; gap: 12px}
+      <span>
+        ""
+      <button> data-testid="dismiss-write-error" on(click*1)
+        "Dismiss"
+  <footer> class="task-summary" {align-items: center; border-top: 1px solid #25263A; color: #A0A2B0; display: flex; font-size: 12px; justify-content: space-between; margin-top: 4px; padding-top: 12px}
+    <span>
+      "0 of 0 remaining"
+=== Task App / Pages / Inbox (slow 3G) / settled
+<div> class="task-app" {background-color: #0F1117; color: #E8E9F0; display: flex; flex-direction: column; font-family: -apple-system, BlinkMacSystemFont, 'Inter', 'Segoe UI', system-ui, sans-serif; gap: 12px; min-height: 100%; padding: 16px}
+  <div> class="task-input" {align-items: center; background-color: #1d1d28; border: 1px solid #25263A; border-radius: 10px; display: flex; gap: 10px; padding: 12px 16px}
+    <input> placeholder="New task..." type="text" value="" {background-color: transparent; border: 0; color: #E8E9F0; flex: 1; font-family: inherit; font-size: 14px; outline: none}
+    <button> {background: #7c7aed; background-color: #7c7aed; border: none; border-radius: 6px; color: #FFFFFF; cursor: pointer; font-family: inherit; font-size: 13px; font-weight: 600; min-width: 110px; padding: 8px 16px; text-align: center} on(click*1)
+      "Add Task"
+  <div> class="filter-bar" {align-self: flex-start; display: flex; gap: 6px}
+    <button> aria-pressed="true" data-filter="all" {background-color: #7c7aed; border: 1px solid #7c7aed; border-radius: 6px; color: #FFFFFF; cursor: pointer; font-family: inherit; font-size: 12px; font-weight: 500; min-width: 80px; padding: 4px 12px; text-align: center} on(click*1)
+      "All"
+    <button> data-filter="active" {background-color: transparent; border: 1px solid rgba(255, 255, 255, 0.08); border-radius: 6px; color: #A0A2B0; cursor: pointer; font-family: inherit; font-size: 12px; font-weight: 500; min-width: 80px; padding: 4px 12px; text-align: center} on(click*1)
+      "Active"
+    <button> data-filter="completed" {background-color: transparent; border: 1px solid rgba(255, 255, 255, 0.08); border-radius: 6px; color: #A0A2B0; cursor: pointer; font-family: inherit; font-size: 12px; font-weight: 500; min-width: 80px; padding: 4px 12px; text-align: center} on(click*1)
+      "Completed"
+  <div> class="task-list-area" {display: flex; flex-direction: column; gap: 8px}
+    <div> class="task-list-body"
+      <ul> class="task-list" {display: flex; flex-direction: column; gap: 8px; list-style: none; margin: 0; padding: 0}
+        <li> data-task-id="1" {align-items: center; background-color: #1d1d28; border: 1px solid #25263A; border-radius: 8px; display: flex; gap: 12px; list-style: none; padding: 12px 16px}
+          <button> {align-items: center; background-color: transparent; border: 1px solid rgba(255, 255, 255, 0.20); border-radius: 5px; color: transparent; cursor: pointer; display: inline-flex; flex-shrink: 0; font-size: 12px; font-weight: 700; height: 20px; justify-content: center; padding: 0; width: 20px} on(click*1)
+            ""
+          <span> {color: #E8E9F0; flex: 1; font-size: 14px; line-height: 1.4; text-decoration: none}
+            "Buy groceries"
+          <button> {background-color: transparent; border: 0; border-radius: 4px; color: #A0A2B0; cursor: pointer; flex-shrink: 0; font-size: 16px; height: 20px; line-height: 1; padding: 0; width: 20px} on(click*1)
+            "×"
+        <li> data-task-id="2" {align-items: center; background-color: #1d1d28; border: 1px solid #25263A; border-radius: 8px; display: flex; gap: 12px; list-style: none; padding: 12px 16px}
+          <button> {align-items: center; background-color: transparent; border: 1px solid rgba(255, 255, 255, 0.20); border-radius: 5px; color: transparent; cursor: pointer; display: inline-flex; flex-shrink: 0; font-size: 12px; font-weight: 700; height: 20px; justify-content: center; padding: 0; width: 20px} on(click*1)
+            ""
+          <span> {color: #E8E9F0; flex: 1; font-size: 14px; line-height: 1.4; text-decoration: none}
+            "Walk the dog"
+          <button> {background-color: transparent; border: 0; border-radius: 4px; color: #A0A2B0; cursor: pointer; flex-shrink: 0; font-size: 16px; height: 20px; line-height: 1; padding: 0; width: 20px} on(click*1)
+            "×"
+        <li> data-task-id="3" {align-items: center; background-color: #1d1d28; border: 1px solid #25263A; border-radius: 8px; display: flex; gap: 12px; list-style: none; padding: 12px 16px}
+          <button> {align-items: center; background-color: transparent; border: 1px solid rgba(255, 255, 255, 0.20); border-radius: 5px; color: transparent; cursor: pointer; display: inline-flex; flex-shrink: 0; font-size: 12px; font-weight: 700; height: 20px; justify-content: center; padding: 0; width: 20px} on(click*1)
+            ""
+          <span> {color: #E8E9F0; flex: 1; font-size: 14px; line-height: 1.4; text-decoration: none}
+            "Ship the release"
+          <button> {background-color: transparent; border: 0; border-radius: 4px; color: #A0A2B0; cursor: pointer; flex-shrink: 0; font-size: 16px; height: 20px; line-height: 1; padding: 0; width: 20px} on(click*1)
+            "×"
+    <div> data-testid="write-error" role="status" {align-items: center; color: #f87171; display: none; font-size: 13px; gap: 12px}
+      <span>
+        ""
+      <button> data-testid="dismiss-write-error" on(click*1)
+        "Dismiss"
+  <footer> class="task-summary" {align-items: center; border-top: 1px solid #25263A; color: #A0A2B0; display: flex; font-size: 12px; justify-content: space-between; margin-top: 4px; padding-top: 12px}
+    <span>
+      "3 of 3 remaining"
+=== Task App / Pages / Load fails (4G) / loading
+<div> class="task-app" {background-color: #0F1117; color: #E8E9F0; display: flex; flex-direction: column; font-family: -apple-system, BlinkMacSystemFont, 'Inter', 'Segoe UI', system-ui, sans-serif; gap: 12px; min-height: 100%; padding: 16px}
+  <div> class="task-input" {align-items: center; background-color: #1d1d28; border: 1px solid #25263A; border-radius: 10px; display: flex; gap: 10px; padding: 12px 16px}
+    <input> placeholder="New task..." type="text" value="" {background-color: transparent; border: 0; color: #E8E9F0; flex: 1; font-family: inherit; font-size: 14px; outline: none}
+    <button> {background: #7c7aed; background-color: #7c7aed; border: none; border-radius: 6px; color: #FFFFFF; cursor: pointer; font-family: inherit; font-size: 13px; font-weight: 600; min-width: 110px; padding: 8px 16px; text-align: center} on(click*1)
+      "Add Task"
+  <div> class="filter-bar" {align-self: flex-start; display: flex; gap: 6px}
+    <button> aria-pressed="true" data-filter="all" {background-color: #7c7aed; border: 1px solid #7c7aed; border-radius: 6px; color: #FFFFFF; cursor: pointer; font-family: inherit; font-size: 12px; font-weight: 500; min-width: 80px; padding: 4px 12px; text-align: center} on(click*1)
+      "All"
+    <button> data-filter="active" {background-color: transparent; border: 1px solid rgba(255, 255, 255, 0.08); border-radius: 6px; color: #A0A2B0; cursor: pointer; font-family: inherit; font-size: 12px; font-weight: 500; min-width: 80px; padding: 4px 12px; text-align: center} on(click*1)
+      "Active"
+    <button> data-filter="completed" {background-color: transparent; border: 1px solid rgba(255, 255, 255, 0.08); border-radius: 6px; color: #A0A2B0; cursor: pointer; font-family: inherit; font-size: 12px; font-weight: 500; min-width: 80px; padding: 4px 12px; text-align: center} on(click*1)
+      "Completed"
+  <div> class="task-list-area" {display: flex; flex-direction: column; gap: 8px}
+    <div> class="task-list-body"
+      <div> aria-busy="true" data-testid="task-list-loading" {display: flex; flex-direction: column; gap: 8px}
+        <div> class="task-row-skeleton" {background-color: #1d1d28; border: 1px solid #25263A; border-radius: 8px; height: 20px; padding: 12px 16px}
+        <div> class="task-row-skeleton" {background-color: #1d1d28; border: 1px solid #25263A; border-radius: 8px; height: 20px; padding: 12px 16px}
+        <div> class="task-row-skeleton" {background-color: #1d1d28; border: 1px solid #25263A; border-radius: 8px; height: 20px; padding: 12px 16px}
+    <div> data-testid="write-error" role="status" {align-items: center; color: #f87171; display: none; font-size: 13px; gap: 12px}
+      <span>
+        ""
+      <button> data-testid="dismiss-write-error" on(click*1)
+        "Dismiss"
+  <footer> class="task-summary" {align-items: center; border-top: 1px solid #25263A; color: #A0A2B0; display: flex; font-size: 12px; justify-content: space-between; margin-top: 4px; padding-top: 12px}
+    <span>
+      "0 of 0 remaining"
+=== Task App / Pages / Load fails (4G) / settled
+<div> class="task-app" {background-color: #0F1117; color: #E8E9F0; display: flex; flex-direction: column; font-family: -apple-system, BlinkMacSystemFont, 'Inter', 'Segoe UI', system-ui, sans-serif; gap: 12px; min-height: 100%; padding: 16px}
+  <div> class="task-input" {align-items: center; background-color: #1d1d28; border: 1px solid #25263A; border-radius: 10px; display: flex; gap: 10px; padding: 12px 16px}
+    <input> placeholder="New task..." type="text" value="" {background-color: transparent; border: 0; color: #E8E9F0; flex: 1; font-family: inherit; font-size: 14px; outline: none}
+    <button> {background: #7c7aed; background-color: #7c7aed; border: none; border-radius: 6px; color: #FFFFFF; cursor: pointer; font-family: inherit; font-size: 13px; font-weight: 600; min-width: 110px; padding: 8px 16px; text-align: center} on(click*1)
+      "Add Task"
+  <div> class="filter-bar" {align-self: flex-start; display: flex; gap: 6px}
+    <button> aria-pressed="true" data-filter="all" {background-color: #7c7aed; border: 1px solid #7c7aed; border-radius: 6px; color: #FFFFFF; cursor: pointer; font-family: inherit; font-size: 12px; font-weight: 500; min-width: 80px; padding: 4px 12px; text-align: center} on(click*1)
+      "All"
+    <button> data-filter="active" {background-color: transparent; border: 1px solid rgba(255, 255, 255, 0.08); border-radius: 6px; color: #A0A2B0; cursor: pointer; font-family: inherit; font-size: 12px; font-weight: 500; min-width: 80px; padding: 4px 12px; text-align: center} on(click*1)
+      "Active"
+    <button> data-filter="completed" {background-color: transparent; border: 1px solid rgba(255, 255, 255, 0.08); border-radius: 6px; color: #A0A2B0; cursor: pointer; font-family: inherit; font-size: 12px; font-weight: 500; min-width: 80px; padding: 4px 12px; text-align: center} on(click*1)
+      "Completed"
+  <div> class="task-list-area" {display: flex; flex-direction: column; gap: 8px}
+    <div> data-testid="load-error" role="alert" {align-items: center; background-color: #1d1d28; border: 1px solid #25263A; border-radius: 8px; color: #f87171; display: flex; gap: 12px; padding: 12px 16px}
+      <span>
+        "Could not load the tasks: The task service is unavailable"
+      <button> data-testid="retry" on(click*1)
+        "Retry"
+    <div> data-testid="write-error" role="status" {align-items: center; color: #f87171; display: none; font-size: 13px; gap: 12px}
+      <span>
+        ""
+      <button> data-testid="dismiss-write-error" on(click*1)
+        "Dismiss"
+  <footer> class="task-summary" {align-items: center; border-top: 1px solid #25263A; color: #A0A2B0; display: flex; font-size: 12px; justify-content: space-between; margin-top: 4px; padding-top: 12px}
+    <span>
+      "0 of 0 remaining"
+=== Task App / Pages / Save fails (4G) / loading
+<div> class="task-app" {background-color: #0F1117; color: #E8E9F0; display: flex; flex-direction: column; font-family: -apple-system, BlinkMacSystemFont, 'Inter', 'Segoe UI', system-ui, sans-serif; gap: 12px; min-height: 100%; padding: 16px}
+  <div> class="task-input" {align-items: center; background-color: #1d1d28; border: 1px solid #25263A; border-radius: 10px; display: flex; gap: 10px; padding: 12px 16px}
+    <input> placeholder="New task..." type="text" value="" {background-color: transparent; border: 0; color: #E8E9F0; flex: 1; font-family: inherit; font-size: 14px; outline: none}
+    <button> {background: #7c7aed; background-color: #7c7aed; border: none; border-radius: 6px; color: #FFFFFF; cursor: pointer; font-family: inherit; font-size: 13px; font-weight: 600; min-width: 110px; padding: 8px 16px; text-align: center} on(click*1)
+      "Add Task"
+  <div> class="filter-bar" {align-self: flex-start; display: flex; gap: 6px}
+    <button> aria-pressed="true" data-filter="all" {background-color: #7c7aed; border: 1px solid #7c7aed; border-radius: 6px; color: #FFFFFF; cursor: pointer; font-family: inherit; font-size: 12px; font-weight: 500; min-width: 80px; padding: 4px 12px; text-align: center} on(click*1)
+      "All"
+    <button> data-filter="active" {background-color: transparent; border: 1px solid rgba(255, 255, 255, 0.08); border-radius: 6px; color: #A0A2B0; cursor: pointer; font-family: inherit; font-size: 12px; font-weight: 500; min-width: 80px; padding: 4px 12px; text-align: center} on(click*1)
+      "Active"
+    <button> data-filter="completed" {background-color: transparent; border: 1px solid rgba(255, 255, 255, 0.08); border-radius: 6px; color: #A0A2B0; cursor: pointer; font-family: inherit; font-size: 12px; font-weight: 500; min-width: 80px; padding: 4px 12px; text-align: center} on(click*1)
+      "Completed"
+  <div> class="task-list-area" {display: flex; flex-direction: column; gap: 8px}
+    <div> class="task-list-body"
+      <div> aria-busy="true" data-testid="task-list-loading" {display: flex; flex-direction: column; gap: 8px}
+        <div> class="task-row-skeleton" {background-color: #1d1d28; border: 1px solid #25263A; border-radius: 8px; height: 20px; padding: 12px 16px}
+        <div> class="task-row-skeleton" {background-color: #1d1d28; border: 1px solid #25263A; border-radius: 8px; height: 20px; padding: 12px 16px}
+        <div> class="task-row-skeleton" {background-color: #1d1d28; border: 1px solid #25263A; border-radius: 8px; height: 20px; padding: 12px 16px}
+    <div> data-testid="write-error" role="status" {align-items: center; color: #f87171; display: none; font-size: 13px; gap: 12px}
+      <span>
+        ""
+      <button> data-testid="dismiss-write-error" on(click*1)
+        "Dismiss"
+  <footer> class="task-summary" {align-items: center; border-top: 1px solid #25263A; color: #A0A2B0; display: flex; font-size: 12px; justify-content: space-between; margin-top: 4px; padding-top: 12px}
+    <span>
+      "0 of 0 remaining"
+=== Task App / Pages / Save fails (4G) / settled
+<div> class="task-app" {background-color: #0F1117; color: #E8E9F0; display: flex; flex-direction: column; font-family: -apple-system, BlinkMacSystemFont, 'Inter', 'Segoe UI', system-ui, sans-serif; gap: 12px; min-height: 100%; padding: 16px}
+  <div> class="task-input" {align-items: center; background-color: #1d1d28; border: 1px solid #25263A; border-radius: 10px; display: flex; gap: 10px; padding: 12px 16px}
+    <input> placeholder="New task..." type="text" value="" {background-color: transparent; border: 0; color: #E8E9F0; flex: 1; font-family: inherit; font-size: 14px; outline: none}
+    <button> {background: #7c7aed; background-color: #7c7aed; border: none; border-radius: 6px; color: #FFFFFF; cursor: pointer; font-family: inherit; font-size: 13px; font-weight: 600; min-width: 110px; padding: 8px 16px; text-align: center} on(click*1)
+      "Add Task"
+  <div> class="filter-bar" {align-self: flex-start; display: flex; gap: 6px}
+    <button> aria-pressed="true" data-filter="all" {background-color: #7c7aed; border: 1px solid #7c7aed; border-radius: 6px; color: #FFFFFF; cursor: pointer; font-family: inherit; font-size: 12px; font-weight: 500; min-width: 80px; padding: 4px 12px; text-align: center} on(click*1)
+      "All"
+    <button> data-filter="active" {background-color: transparent; border: 1px solid rgba(255, 255, 255, 0.08); border-radius: 6px; color: #A0A2B0; cursor: pointer; font-family: inherit; font-size: 12px; font-weight: 500; min-width: 80px; padding: 4px 12px; text-align: center} on(click*1)
+      "Active"
+    <button> data-filter="completed" {background-color: transparent; border: 1px solid rgba(255, 255, 255, 0.08); border-radius: 6px; color: #A0A2B0; cursor: pointer; font-family: inherit; font-size: 12px; font-weight: 500; min-width: 80px; padding: 4px 12px; text-align: center} on(click*1)
+      "Completed"
+  <div> class="task-list-area" {display: flex; flex-direction: column; gap: 8px}
+    <div> class="task-list-body"
+      <ul> class="task-list" {display: flex; flex-direction: column; gap: 8px; list-style: none; margin: 0; padding: 0}
+        <li> data-task-id="1" {align-items: center; background-color: #1d1d28; border: 1px solid #25263A; border-radius: 8px; display: flex; gap: 12px; list-style: none; padding: 12px 16px}
+          <button> {align-items: center; background-color: transparent; border: 1px solid rgba(255, 255, 255, 0.20); border-radius: 5px; color: transparent; cursor: pointer; display: inline-flex; flex-shrink: 0; font-size: 12px; font-weight: 700; height: 20px; justify-content: center; padding: 0; width: 20px} on(click*1)
+            ""
+          <span> {color: #E8E9F0; flex: 1; font-size: 14px; line-height: 1.4; text-decoration: none}
+            "Buy groceries"
+          <button> {background-color: transparent; border: 0; border-radius: 4px; color: #A0A2B0; cursor: pointer; flex-shrink: 0; font-size: 16px; height: 20px; line-height: 1; padding: 0; width: 20px} on(click*1)
+            "×"
+        <li> data-task-id="2" {align-items: center; background-color: #1d1d28; border: 1px solid #25263A; border-radius: 8px; display: flex; gap: 12px; list-style: none; padding: 12px 16px}
+          <button> {align-items: center; background-color: transparent; border: 1px solid rgba(255, 255, 255, 0.20); border-radius: 5px; color: transparent; cursor: pointer; display: inline-flex; flex-shrink: 0; font-size: 12px; font-weight: 700; height: 20px; justify-content: center; padding: 0; width: 20px} on(click*1)
+            ""
+          <span> {color: #E8E9F0; flex: 1; font-size: 14px; line-height: 1.4; text-decoration: none}
+            "Walk the dog"
+          <button> {background-color: transparent; border: 0; border-radius: 4px; color: #A0A2B0; cursor: pointer; flex-shrink: 0; font-size: 16px; height: 20px; line-height: 1; padding: 0; width: 20px} on(click*1)
+            "×"
+        <li> data-task-id="3" {align-items: center; background-color: #1d1d28; border: 1px solid #25263A; border-radius: 8px; display: flex; gap: 12px; list-style: none; padding: 12px 16px}
+          <button> {align-items: center; background-color: transparent; border: 1px solid rgba(255, 255, 255, 0.20); border-radius: 5px; color: transparent; cursor: pointer; display: inline-flex; flex-shrink: 0; font-size: 12px; font-weight: 700; height: 20px; justify-content: center; padding: 0; width: 20px} on(click*1)
+            ""
+          <span> {color: #E8E9F0; flex: 1; font-size: 14px; line-height: 1.4; text-decoration: none}
+            "Ship the release"
+          <button> {background-color: transparent; border: 0; border-radius: 4px; color: #A0A2B0; cursor: pointer; flex-shrink: 0; font-size: 16px; height: 20px; line-height: 1; padding: 0; width: 20px} on(click*1)
+            "×"
+    <div> data-testid="write-error" role="status" {align-items: center; color: #f87171; display: none; font-size: 13px; gap: 12px}
+      <span>
+        ""
+      <button> data-testid="dismiss-write-error" on(click*1)
+        "Dismiss"
+  <footer> class="task-summary" {align-items: center; border-top: 1px solid #25263A; color: #A0A2B0; display: flex; font-size: 12px; justify-content: space-between; margin-top: 4px; padding-top: 12px}
+    <span>
+      "3 of 3 remaining"
+=== Task App / Pages / Save fails (4G) / after a failed remove
+<div> class="task-app" {background-color: #0F1117; color: #E8E9F0; display: flex; flex-direction: column; font-family: -apple-system, BlinkMacSystemFont, 'Inter', 'Segoe UI', system-ui, sans-serif; gap: 12px; min-height: 100%; padding: 16px}
+  <div> class="task-input" {align-items: center; background-color: #1d1d28; border: 1px solid #25263A; border-radius: 10px; display: flex; gap: 10px; padding: 12px 16px}
+    <input> placeholder="New task..." type="text" value="" {background-color: transparent; border: 0; color: #E8E9F0; flex: 1; font-family: inherit; font-size: 14px; outline: none}
+    <button> {background: #7c7aed; background-color: #7c7aed; border: none; border-radius: 6px; color: #FFFFFF; cursor: pointer; font-family: inherit; font-size: 13px; font-weight: 600; min-width: 110px; padding: 8px 16px; text-align: center} on(click*1)
+      "Add Task"
+  <div> class="filter-bar" {align-self: flex-start; display: flex; gap: 6px}
+    <button> aria-pressed="true" data-filter="all" {background-color: #7c7aed; border: 1px solid #7c7aed; border-radius: 6px; color: #FFFFFF; cursor: pointer; font-family: inherit; font-size: 12px; font-weight: 500; min-width: 80px; padding: 4px 12px; text-align: center} on(click*1)
+      "All"
+    <button> data-filter="active" {background-color: transparent; border: 1px solid rgba(255, 255, 255, 0.08); border-radius: 6px; color: #A0A2B0; cursor: pointer; font-family: inherit; font-size: 12px; font-weight: 500; min-width: 80px; padding: 4px 12px; text-align: center} on(click*1)
+      "Active"
+    <button> data-filter="completed" {background-color: transparent; border: 1px solid rgba(255, 255, 255, 0.08); border-radius: 6px; color: #A0A2B0; cursor: pointer; font-family: inherit; font-size: 12px; font-weight: 500; min-width: 80px; padding: 4px 12px; text-align: center} on(click*1)
+      "Completed"
+  <div> class="task-list-area" {display: flex; flex-direction: column; gap: 8px}
+    <div> class="task-list-body"
+      <ul> class="task-list" {display: flex; flex-direction: column; gap: 8px; list-style: none; margin: 0; padding: 0}
+        <li> data-task-id="1" {align-items: center; background-color: #1d1d28; border: 1px solid #25263A; border-radius: 8px; display: flex; gap: 12px; list-style: none; padding: 12px 16px}
+          <button> {align-items: center; background-color: transparent; border: 1px solid rgba(255, 255, 255, 0.20); border-radius: 5px; color: transparent; cursor: pointer; display: inline-flex; flex-shrink: 0; font-size: 12px; font-weight: 700; height: 20px; justify-content: center; padding: 0; width: 20px} on(click*1)
+            ""
+          <span> {color: #E8E9F0; flex: 1; font-size: 14px; line-height: 1.4; text-decoration: none}
+            "Buy groceries"
+          <button> {background-color: transparent; border: 0; border-radius: 4px; color: #A0A2B0; cursor: pointer; flex-shrink: 0; font-size: 16px; height: 20px; line-height: 1; padding: 0; width: 20px} on(click*1)
+            "×"
+        <li> data-task-id="2" {align-items: center; background-color: #1d1d28; border: 1px solid #25263A; border-radius: 8px; display: flex; gap: 12px; list-style: none; padding: 12px 16px}
+          <button> {align-items: center; background-color: transparent; border: 1px solid rgba(255, 255, 255, 0.20); border-radius: 5px; color: transparent; cursor: pointer; display: inline-flex; flex-shrink: 0; font-size: 12px; font-weight: 700; height: 20px; justify-content: center; padding: 0; width: 20px} on(click*1)
+            ""
+          <span> {color: #E8E9F0; flex: 1; font-size: 14px; line-height: 1.4; text-decoration: none}
+            "Walk the dog"
+          <button> {background-color: transparent; border: 0; border-radius: 4px; color: #A0A2B0; cursor: pointer; flex-shrink: 0; font-size: 16px; height: 20px; line-height: 1; padding: 0; width: 20px} on(click*1)
+            "×"
+        <li> data-task-id="3" {align-items: center; background-color: #1d1d28; border: 1px solid #25263A; border-radius: 8px; display: flex; gap: 12px; list-style: none; padding: 12px 16px}
+          <button> {align-items: center; background-color: transparent; border: 1px solid rgba(255, 255, 255, 0.20); border-radius: 5px; color: transparent; cursor: pointer; display: inline-flex; flex-shrink: 0; font-size: 12px; font-weight: 700; height: 20px; justify-content: center; padding: 0; width: 20px} on(click*1)
+            ""
+          <span> {color: #E8E9F0; flex: 1; font-size: 14px; line-height: 1.4; text-decoration: none}
+            "Ship the release"
+          <button> {background-color: transparent; border: 0; border-radius: 4px; color: #A0A2B0; cursor: pointer; flex-shrink: 0; font-size: 16px; height: 20px; line-height: 1; padding: 0; width: 20px} on(click*1)
+            "×"
+    <div> data-testid="write-error" role="status" {align-items: center; color: #f87171; display: flex; font-size: 13px; gap: 12px}
+      <span>
+        "Could not save: The task service is unavailable"
+      <button> data-testid="dismiss-write-error" on(click*1)
+        "Dismiss"
+  <footer> class="task-summary" {align-items: center; border-top: 1px solid #25263A; color: #A0A2B0; display: flex; font-size: 12px; justify-content: space-between; margin-top: 4px; padding-top: 12px}
+    <span>
+      "3 of 3 remaining"
+=== Task App / Pages / Save fails (4G) / dismissed
+<div> class="task-app" {background-color: #0F1117; color: #E8E9F0; display: flex; flex-direction: column; font-family: -apple-system, BlinkMacSystemFont, 'Inter', 'Segoe UI', system-ui, sans-serif; gap: 12px; min-height: 100%; padding: 16px}
+  <div> class="task-input" {align-items: center; background-color: #1d1d28; border: 1px solid #25263A; border-radius: 10px; display: flex; gap: 10px; padding: 12px 16px}
+    <input> placeholder="New task..." type="text" value="" {background-color: transparent; border: 0; color: #E8E9F0; flex: 1; font-family: inherit; font-size: 14px; outline: none}
+    <button> {background: #7c7aed; background-color: #7c7aed; border: none; border-radius: 6px; color: #FFFFFF; cursor: pointer; font-family: inherit; font-size: 13px; font-weight: 600; min-width: 110px; padding: 8px 16px; text-align: center} on(click*1)
+      "Add Task"
+  <div> class="filter-bar" {align-self: flex-start; display: flex; gap: 6px}
+    <button> aria-pressed="true" data-filter="all" {background-color: #7c7aed; border: 1px solid #7c7aed; border-radius: 6px; color: #FFFFFF; cursor: pointer; font-family: inherit; font-size: 12px; font-weight: 500; min-width: 80px; padding: 4px 12px; text-align: center} on(click*1)
+      "All"
+    <button> data-filter="active" {background-color: transparent; border: 1px solid rgba(255, 255, 255, 0.08); border-radius: 6px; color: #A0A2B0; cursor: pointer; font-family: inherit; font-size: 12px; font-weight: 500; min-width: 80px; padding: 4px 12px; text-align: center} on(click*1)
+      "Active"
+    <button> data-filter="completed" {background-color: transparent; border: 1px solid rgba(255, 255, 255, 0.08); border-radius: 6px; color: #A0A2B0; cursor: pointer; font-family: inherit; font-size: 12px; font-weight: 500; min-width: 80px; padding: 4px 12px; text-align: center} on(click*1)
+      "Completed"
+  <div> class="task-list-area" {display: flex; flex-direction: column; gap: 8px}
+    <div> class="task-list-body"
+      <ul> class="task-list" {display: flex; flex-direction: column; gap: 8px; list-style: none; margin: 0; padding: 0}
+        <li> data-task-id="1" {align-items: center; background-color: #1d1d28; border: 1px solid #25263A; border-radius: 8px; display: flex; gap: 12px; list-style: none; padding: 12px 16px}
+          <button> {align-items: center; background-color: transparent; border: 1px solid rgba(255, 255, 255, 0.20); border-radius: 5px; color: transparent; cursor: pointer; display: inline-flex; flex-shrink: 0; font-size: 12px; font-weight: 700; height: 20px; justify-content: center; padding: 0; width: 20px} on(click*1)
+            ""
+          <span> {color: #E8E9F0; flex: 1; font-size: 14px; line-height: 1.4; text-decoration: none}
+            "Buy groceries"
+          <button> {background-color: transparent; border: 0; border-radius: 4px; color: #A0A2B0; cursor: pointer; flex-shrink: 0; font-size: 16px; height: 20px; line-height: 1; padding: 0; width: 20px} on(click*1)
+            "×"
+        <li> data-task-id="2" {align-items: center; background-color: #1d1d28; border: 1px solid #25263A; border-radius: 8px; display: flex; gap: 12px; list-style: none; padding: 12px 16px}
+          <button> {align-items: center; background-color: transparent; border: 1px solid rgba(255, 255, 255, 0.20); border-radius: 5px; color: transparent; cursor: pointer; display: inline-flex; flex-shrink: 0; font-size: 12px; font-weight: 700; height: 20px; justify-content: center; padding: 0; width: 20px} on(click*1)
+            ""
+          <span> {color: #E8E9F0; flex: 1; font-size: 14px; line-height: 1.4; text-decoration: none}
+            "Walk the dog"
+          <button> {background-color: transparent; border: 0; border-radius: 4px; color: #A0A2B0; cursor: pointer; flex-shrink: 0; font-size: 16px; height: 20px; line-height: 1; padding: 0; width: 20px} on(click*1)
+            "×"
+        <li> data-task-id="3" {align-items: center; background-color: #1d1d28; border: 1px solid #25263A; border-radius: 8px; display: flex; gap: 12px; list-style: none; padding: 12px 16px}
+          <button> {align-items: center; background-color: transparent; border: 1px solid rgba(255, 255, 255, 0.20); border-radius: 5px; color: transparent; cursor: pointer; display: inline-flex; flex-shrink: 0; font-size: 12px; font-weight: 700; height: 20px; justify-content: center; padding: 0; width: 20px} on(click*1)
+            ""
+          <span> {color: #E8E9F0; flex: 1; font-size: 14px; line-height: 1.4; text-decoration: none}
+            "Ship the release"
+          <button> {background-color: transparent; border: 0; border-radius: 4px; color: #A0A2B0; cursor: pointer; flex-shrink: 0; font-size: 16px; height: 20px; line-height: 1; padding: 0; width: 20px} on(click*1)
+            "×"
+    <div> data-testid="write-error" role="status" {align-items: center; color: #f87171; display: none; font-size: 13px; gap: 12px}
+      <span>
+        ""
+      <button> data-testid="dismiss-write-error" on(click*1)
+        "Dismiss"
+  <footer> class="task-summary" {align-items: center; border-top: 1px solid #25263A; color: #A0A2B0; display: flex; font-size: 12px; justify-content: space-between; margin-top: 4px; padding-top: 12px}
+    <span>
+      "3 of 3 remaining"
+=== Task App / TaskInput / Empty / loading
+<div> class="task-input" {align-items: center; background-color: #1d1d28; border: 1px solid #25263A; border-radius: 10px; display: flex; gap: 10px; padding: 12px 16px}
+  <input> placeholder="New task..." type="text" value="" {background-color: transparent; border: 0; color: #E8E9F0; flex: 1; font-family: inherit; font-size: 14px; outline: none}
+  <button> {background: #7c7aed; background-color: #7c7aed; border: none; border-radius: 6px; color: #FFFFFF; cursor: pointer; font-family: inherit; font-size: 13px; font-weight: 600; min-width: 110px; padding: 8px 16px; text-align: center} on(click*1)
+    "Add Task"
+=== Task App / TaskInput / Empty / settled
+<div> class="task-input" {align-items: center; background-color: #1d1d28; border: 1px solid #25263A; border-radius: 10px; display: flex; gap: 10px; padding: 12px 16px}
+  <input> placeholder="New task..." type="text" value="" {background-color: transparent; border: 0; color: #E8E9F0; flex: 1; font-family: inherit; font-size: 14px; outline: none}
+  <button> {background: #7c7aed; background-color: #7c7aed; border: none; border-radius: 6px; color: #FFFFFF; cursor: pointer; font-family: inherit; font-size: 13px; font-weight: 600; min-width: 110px; padding: 8px 16px; text-align: center} on(click*1)
+    "Add Task"
+=== Task App / TaskInput / With Draft / loading
+<div> class="task-input" {align-items: center; background-color: #1d1d28; border: 1px solid #25263A; border-radius: 10px; display: flex; gap: 10px; padding: 12px 16px}
+  <input> placeholder="New task..." type="text" value="buy milk" {background-color: transparent; border: 0; color: #E8E9F0; flex: 1; font-family: inherit; font-size: 14px; outline: none} text="buy milk"
+  <button> {background: #7c7aed; background-color: #7c7aed; border: none; border-radius: 6px; color: #FFFFFF; cursor: pointer; font-family: inherit; font-size: 13px; font-weight: 600; min-width: 110px; padding: 8px 16px; text-align: center} on(click*1)
+    "Add Task"
+=== Task App / TaskInput / With Draft / settled
+<div> class="task-input" {align-items: center; background-color: #1d1d28; border: 1px solid #25263A; border-radius: 10px; display: flex; gap: 10px; padding: 12px 16px}
+  <input> placeholder="New task..." type="text" value="buy milk" {background-color: transparent; border: 0; color: #E8E9F0; flex: 1; font-family: inherit; font-size: 14px; outline: none} text="buy milk"
+  <button> {background: #7c7aed; background-color: #7c7aed; border: none; border-radius: 6px; color: #FFFFFF; cursor: pointer; font-family: inherit; font-size: 13px; font-weight: 600; min-width: 110px; padding: 8px 16px; text-align: center} on(click*1)
+    "Add Task"
+=== Task App / FilterBar / All Selected / loading
+<div> class="filter-bar" {align-self: flex-start; display: flex; gap: 6px}
+  <button> aria-pressed="true" data-filter="all" {background-color: #7c7aed; border: 1px solid #7c7aed; border-radius: 6px; color: #FFFFFF; cursor: pointer; font-family: inherit; font-size: 12px; font-weight: 500; min-width: 80px; padding: 4px 12px; text-align: center} on(click*1)
+    "All"
+  <button> data-filter="active" {background-color: transparent; border: 1px solid rgba(255, 255, 255, 0.08); border-radius: 6px; color: #A0A2B0; cursor: pointer; font-family: inherit; font-size: 12px; font-weight: 500; min-width: 80px; padding: 4px 12px; text-align: center} on(click*1)
+    "Active"
+  <button> data-filter="completed" {background-color: transparent; border: 1px solid rgba(255, 255, 255, 0.08); border-radius: 6px; color: #A0A2B0; cursor: pointer; font-family: inherit; font-size: 12px; font-weight: 500; min-width: 80px; padding: 4px 12px; text-align: center} on(click*1)
+    "Completed"
+=== Task App / FilterBar / All Selected / settled
+<div> class="filter-bar" {align-self: flex-start; display: flex; gap: 6px}
+  <button> aria-pressed="true" data-filter="all" {background-color: #7c7aed; border: 1px solid #7c7aed; border-radius: 6px; color: #FFFFFF; cursor: pointer; font-family: inherit; font-size: 12px; font-weight: 500; min-width: 80px; padding: 4px 12px; text-align: center} on(click*1)
+    "All"
+  <button> data-filter="active" {background-color: transparent; border: 1px solid rgba(255, 255, 255, 0.08); border-radius: 6px; color: #A0A2B0; cursor: pointer; font-family: inherit; font-size: 12px; font-weight: 500; min-width: 80px; padding: 4px 12px; text-align: center} on(click*1)
+    "Active"
+  <button> data-filter="completed" {background-color: transparent; border: 1px solid rgba(255, 255, 255, 0.08); border-radius: 6px; color: #A0A2B0; cursor: pointer; font-family: inherit; font-size: 12px; font-weight: 500; min-width: 80px; padding: 4px 12px; text-align: center} on(click*1)
+    "Completed"
+=== Task App / FilterBar / Active Selected / loading
+<div> class="filter-bar" {align-self: flex-start; display: flex; gap: 6px}
+  <button> data-filter="all" {background-color: transparent; border: 1px solid rgba(255, 255, 255, 0.08); border-radius: 6px; color: #A0A2B0; cursor: pointer; font-family: inherit; font-size: 12px; font-weight: 500; min-width: 80px; padding: 4px 12px; text-align: center} on(click*1)
+    "All"
+  <button> aria-pressed="true" data-filter="active" {background-color: #7c7aed; border: 1px solid #7c7aed; border-radius: 6px; color: #FFFFFF; cursor: pointer; font-family: inherit; font-size: 12px; font-weight: 500; min-width: 80px; padding: 4px 12px; text-align: center} on(click*1)
+    "Active"
+  <button> data-filter="completed" {background-color: transparent; border: 1px solid rgba(255, 255, 255, 0.08); border-radius: 6px; color: #A0A2B0; cursor: pointer; font-family: inherit; font-size: 12px; font-weight: 500; min-width: 80px; padding: 4px 12px; text-align: center} on(click*1)
+    "Completed"
+=== Task App / FilterBar / Active Selected / settled
+<div> class="filter-bar" {align-self: flex-start; display: flex; gap: 6px}
+  <button> data-filter="all" {background-color: transparent; border: 1px solid rgba(255, 255, 255, 0.08); border-radius: 6px; color: #A0A2B0; cursor: pointer; font-family: inherit; font-size: 12px; font-weight: 500; min-width: 80px; padding: 4px 12px; text-align: center} on(click*1)
+    "All"
+  <button> aria-pressed="true" data-filter="active" {background-color: #7c7aed; border: 1px solid #7c7aed; border-radius: 6px; color: #FFFFFF; cursor: pointer; font-family: inherit; font-size: 12px; font-weight: 500; min-width: 80px; padding: 4px 12px; text-align: center} on(click*1)
+    "Active"
+  <button> data-filter="completed" {background-color: transparent; border: 1px solid rgba(255, 255, 255, 0.08); border-radius: 6px; color: #A0A2B0; cursor: pointer; font-family: inherit; font-size: 12px; font-weight: 500; min-width: 80px; padding: 4px 12px; text-align: center} on(click*1)
+    "Completed"
+=== Task App / FilterBar / Completed Selected / loading
+<div> class="filter-bar" {align-self: flex-start; display: flex; gap: 6px}
+  <button> data-filter="all" {background-color: transparent; border: 1px solid rgba(255, 255, 255, 0.08); border-radius: 6px; color: #A0A2B0; cursor: pointer; font-family: inherit; font-size: 12px; font-weight: 500; min-width: 80px; padding: 4px 12px; text-align: center} on(click*1)
+    "All"
+  <button> data-filter="active" {background-color: transparent; border: 1px solid rgba(255, 255, 255, 0.08); border-radius: 6px; color: #A0A2B0; cursor: pointer; font-family: inherit; font-size: 12px; font-weight: 500; min-width: 80px; padding: 4px 12px; text-align: center} on(click*1)
+    "Active"
+  <button> aria-pressed="true" data-filter="completed" {background-color: #7c7aed; border: 1px solid #7c7aed; border-radius: 6px; color: #FFFFFF; cursor: pointer; font-family: inherit; font-size: 12px; font-weight: 500; min-width: 80px; padding: 4px 12px; text-align: center} on(click*1)
+    "Completed"
+=== Task App / FilterBar / Completed Selected / settled
+<div> class="filter-bar" {align-self: flex-start; display: flex; gap: 6px}
+  <button> data-filter="all" {background-color: transparent; border: 1px solid rgba(255, 255, 255, 0.08); border-radius: 6px; color: #A0A2B0; cursor: pointer; font-family: inherit; font-size: 12px; font-weight: 500; min-width: 80px; padding: 4px 12px; text-align: center} on(click*1)
+    "All"
+  <button> data-filter="active" {background-color: transparent; border: 1px solid rgba(255, 255, 255, 0.08); border-radius: 6px; color: #A0A2B0; cursor: pointer; font-family: inherit; font-size: 12px; font-weight: 500; min-width: 80px; padding: 4px 12px; text-align: center} on(click*1)
+    "Active"
+  <button> aria-pressed="true" data-filter="completed" {background-color: #7c7aed; border: 1px solid #7c7aed; border-radius: 6px; color: #FFFFFF; cursor: pointer; font-family: inherit; font-size: 12px; font-weight: 500; min-width: 80px; padding: 4px 12px; text-align: center} on(click*1)
+    "Completed"
+=== Task App / TaskList / Empty / loading
+<div> class="task-list-area" {display: flex; flex-direction: column; gap: 8px}
+  <div> class="task-list-body"
+    <div> aria-busy="true" data-testid="task-list-loading" {display: flex; flex-direction: column; gap: 8px}
+      <div> class="task-row-skeleton" {background-color: #1d1d28; border: 1px solid #25263A; border-radius: 8px; height: 20px; padding: 12px 16px}
+      <div> class="task-row-skeleton" {background-color: #1d1d28; border: 1px solid #25263A; border-radius: 8px; height: 20px; padding: 12px 16px}
+      <div> class="task-row-skeleton" {background-color: #1d1d28; border: 1px solid #25263A; border-radius: 8px; height: 20px; padding: 12px 16px}
+  <div> data-testid="write-error" role="status" {align-items: center; color: #f87171; display: none; font-size: 13px; gap: 12px}
+    <span>
+      ""
+    <button> data-testid="dismiss-write-error" on(click*1)
+      "Dismiss"
+=== Task App / TaskList / Empty / settled
+<div> class="task-list-area" {display: flex; flex-direction: column; gap: 8px}
+  <div> class="task-list-body"
+    <ul> class="task-list" {display: flex; flex-direction: column; gap: 8px; list-style: none; margin: 0; padding: 0}
+      <li> {background-color: #1d1d28; border: 1px solid #25263A; border-radius: 8px; color: #A0A2B0; font-style: italic; list-style: none; padding: 12px 16px}
+        "(no tasks yet)"
+  <div> data-testid="write-error" role="status" {align-items: center; color: #f87171; display: none; font-size: 13px; gap: 12px}
+    <span>
+      ""
+    <button> data-testid="dismiss-write-error" on(click*1)
+      "Dismiss"
+=== Task App / TaskList / Two Active / loading
+<div> class="task-list-area" {display: flex; flex-direction: column; gap: 8px}
+  <div> class="task-list-body"
+    <div> aria-busy="true" data-testid="task-list-loading" {display: flex; flex-direction: column; gap: 8px}
+      <div> class="task-row-skeleton" {background-color: #1d1d28; border: 1px solid #25263A; border-radius: 8px; height: 20px; padding: 12px 16px}
+      <div> class="task-row-skeleton" {background-color: #1d1d28; border: 1px solid #25263A; border-radius: 8px; height: 20px; padding: 12px 16px}
+      <div> class="task-row-skeleton" {background-color: #1d1d28; border: 1px solid #25263A; border-radius: 8px; height: 20px; padding: 12px 16px}
+  <div> data-testid="write-error" role="status" {align-items: center; color: #f87171; display: none; font-size: 13px; gap: 12px}
+    <span>
+      ""
+    <button> data-testid="dismiss-write-error" on(click*1)
+      "Dismiss"
+=== Task App / TaskList / Two Active / settled
+<div> class="task-list-area" {display: flex; flex-direction: column; gap: 8px}
+  <div> class="task-list-body"
+    <ul> class="task-list" {display: flex; flex-direction: column; gap: 8px; list-style: none; margin: 0; padding: 0}
+      <li> data-task-id="1" {align-items: center; background-color: #1d1d28; border: 1px solid #25263A; border-radius: 8px; display: flex; gap: 12px; list-style: none; padding: 12px 16px}
+        <button> {align-items: center; background-color: transparent; border: 1px solid rgba(255, 255, 255, 0.20); border-radius: 5px; color: transparent; cursor: pointer; display: inline-flex; flex-shrink: 0; font-size: 12px; font-weight: 700; height: 20px; justify-content: center; padding: 0; width: 20px} on(click*1)
+          ""
+        <span> {color: #E8E9F0; flex: 1; font-size: 14px; line-height: 1.4; text-decoration: none}
+          "Pick up groceries"
+        <button> {background-color: transparent; border: 0; border-radius: 4px; color: #A0A2B0; cursor: pointer; flex-shrink: 0; font-size: 16px; height: 20px; line-height: 1; padding: 0; width: 20px} on(click*1)
+          "×"
+      <li> data-task-id="2" {align-items: center; background-color: #1d1d28; border: 1px solid #25263A; border-radius: 8px; display: flex; gap: 12px; list-style: none; padding: 12px 16px}
+        <button> {align-items: center; background-color: transparent; border: 1px solid rgba(255, 255, 255, 0.20); border-radius: 5px; color: transparent; cursor: pointer; display: inline-flex; flex-shrink: 0; font-size: 12px; font-weight: 700; height: 20px; justify-content: center; padding: 0; width: 20px} on(click*1)
+          ""
+        <span> {color: #E8E9F0; flex: 1; font-size: 14px; line-height: 1.4; text-decoration: none}
+          "Reply to design feedback"
+        <button> {background-color: transparent; border: 0; border-radius: 4px; color: #A0A2B0; cursor: pointer; flex-shrink: 0; font-size: 16px; height: 20px; line-height: 1; padding: 0; width: 20px} on(click*1)
+          "×"
+  <div> data-testid="write-error" role="status" {align-items: center; color: #f87171; display: none; font-size: 13px; gap: 12px}
+    <span>
+      ""
+    <button> data-testid="dismiss-write-error" on(click*1)
+      "Dismiss"
+=== Task App / TaskList / Mixed Completion / loading
+<div> class="task-list-area" {display: flex; flex-direction: column; gap: 8px}
+  <div> class="task-list-body"
+    <div> aria-busy="true" data-testid="task-list-loading" {display: flex; flex-direction: column; gap: 8px}
+      <div> class="task-row-skeleton" {background-color: #1d1d28; border: 1px solid #25263A; border-radius: 8px; height: 20px; padding: 12px 16px}
+      <div> class="task-row-skeleton" {background-color: #1d1d28; border: 1px solid #25263A; border-radius: 8px; height: 20px; padding: 12px 16px}
+      <div> class="task-row-skeleton" {background-color: #1d1d28; border: 1px solid #25263A; border-radius: 8px; height: 20px; padding: 12px 16px}
+  <div> data-testid="write-error" role="status" {align-items: center; color: #f87171; display: none; font-size: 13px; gap: 12px}
+    <span>
+      ""
+    <button> data-testid="dismiss-write-error" on(click*1)
+      "Dismiss"
+=== Task App / TaskList / Mixed Completion / settled
+<div> class="task-list-area" {display: flex; flex-direction: column; gap: 8px}
+  <div> class="task-list-body"
+    <ul> class="task-list" {display: flex; flex-direction: column; gap: 8px; list-style: none; margin: 0; padding: 0}
+      <li> data-task-id="1" {align-items: center; background-color: #1d1d28; border: 1px solid #25263A; border-radius: 8px; display: flex; gap: 12px; list-style: none; padding: 12px 16px}
+        <button> {align-items: center; background-color: transparent; border: 1px solid rgba(255, 255, 255, 0.20); border-radius: 5px; color: transparent; cursor: pointer; display: inline-flex; flex-shrink: 0; font-size: 12px; font-weight: 700; height: 20px; justify-content: center; padding: 0; width: 20px} on(click*1)
+          ""
+        <span> {color: #E8E9F0; flex: 1; font-size: 14px; line-height: 1.4; text-decoration: none}
+          "Pick up groceries"
+        <button> {background-color: transparent; border: 0; border-radius: 4px; color: #A0A2B0; cursor: pointer; flex-shrink: 0; font-size: 16px; height: 20px; line-height: 1; padding: 0; width: 20px} on(click*1)
+          "×"
+      <li> data-task-id="2" {align-items: center; background-color: #1d1d28; border: 1px solid #25263A; border-radius: 8px; display: flex; gap: 12px; list-style: none; padding: 12px 16px}
+        <button> {align-items: center; background-color: #7c7aed; border: 1px solid #7c7aed; border-radius: 5px; color: #FFFFFF; cursor: pointer; display: inline-flex; flex-shrink: 0; font-size: 12px; font-weight: 700; height: 20px; justify-content: center; padding: 0; width: 20px} on(click*1)
+          "✓"
+        <span> {color: #A0A2B0; flex: 1; font-size: 14px; line-height: 1.4; text-decoration: line-through}
+          "Reply to design feedback"
+        <button> {background-color: transparent; border: 0; border-radius: 4px; color: #A0A2B0; cursor: pointer; flex-shrink: 0; font-size: 16px; height: 20px; line-height: 1; padding: 0; width: 20px} on(click*1)
+          "×"
+  <div> data-testid="write-error" role="status" {align-items: center; color: #f87171; display: none; font-size: 13px; gap: 12px}
+    <span>
+      ""
+    <button> data-testid="dismiss-write-error" on(click*1)
+      "Dismiss"
+=== Task App / SummaryBar / Active Only / loading
+<footer> class="task-summary" {align-items: center; border-top: 1px solid #25263A; color: #A0A2B0; display: flex; font-size: 12px; justify-content: space-between; margin-top: 4px; padding-top: 12px}
+  <span>
+    "0 of 0 remaining"
+=== Task App / SummaryBar / Active Only / settled
+<footer> class="task-summary" {align-items: center; border-top: 1px solid #25263A; color: #A0A2B0; display: flex; font-size: 12px; justify-content: space-between; margin-top: 4px; padding-top: 12px}
+  <span>
+    "1 of 1 remaining"
+=== Task App / SummaryBar / With Completed / loading
+<footer> class="task-summary" {align-items: center; border-top: 1px solid #25263A; color: #A0A2B0; display: flex; font-size: 12px; justify-content: space-between; margin-top: 4px; padding-top: 12px}
+  <span>
+    "0 of 0 remaining"
+=== Task App / SummaryBar / With Completed / settled
+<footer> class="task-summary" {align-items: center; border-top: 1px solid #25263A; color: #A0A2B0; display: flex; font-size: 12px; justify-content: space-between; margin-top: 4px; padding-top: 12px}
+  <span>
+    "1 of 2 remaining"

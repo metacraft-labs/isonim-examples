@@ -31,10 +31,9 @@ tests/browser/node_modules/
 tests/browser/test-results/
 tests/browser/playwright-report/
 
-# npm / playwright (visual review tooling)
+# node_modules from any npm install (tests/browser's is installed by
+# `just browser-deps` from its committed lock).
 node_modules/
-package-lock.json
-package.json
 
 # Repro local build and environment state.
 /.repro/

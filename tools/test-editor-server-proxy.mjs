@@ -4,7 +4,7 @@
 //   1. A tiny WS-upgrade-capture server on an ephemeral port (the
 //      mock TUI launcher).
 //   2. `tools/editor-server.mjs` on a second ephemeral port, pointed
-//      at the mock launcher via `BRIDGE_PORTS=tui-term:<port>`.
+//      at the mock launcher via `ISONIM_BRIDGE_PORTS=tui-term=<port>`.
 //
 // Then issues HTTP/1.1 upgrade requests against the editor server
 // and asserts:
@@ -27,6 +27,7 @@ import { connect as netConnect } from 'node:net';
 import { fileURLToPath } from 'node:url';
 import { dirname, join } from 'node:path';
 import { mkdtempSync, writeFileSync } from 'node:fs';
+import { randomBytes } from 'node:crypto';
 import { tmpdir } from 'node:os';
 
 const __dirname = dirname(fileURLToPath(import.meta.url));
@@ -44,6 +45,7 @@ function startCaptureServer() {
         host: req.headers.host,
         upgrade: req.headers.upgrade,
         connection: req.headers.connection,
+        protocols: req.headers['sec-websocket-protocol'],
       });
       socket.write(
         'HTTP/1.1 101 Switching Protocols\r\n' +
@@ -58,28 +60,20 @@ function startCaptureServer() {
   });
 }
 
-function startEditorServer(staticRoot, port, captureLauncherPort) {
-  // Patch BRIDGE_PORTS by setting env-overrides — but editor-server
-  // reads them from a constant in the module today. The simplest
-  // robust shim: copy the module to a temp dir, replace the
-  // BRIDGE_PORTS literal so `tui-term` points to the capture port,
-  // then spawn the patched copy.
+function startEditorServer(staticRoot, port, captureLauncherPort, tokenFile) {
+  // Point the `tui-term` bridge at the capture server through the
+  // editor server's ISONIM_BRIDGE_PORTS override.
   const srcPath = join(__dirname, 'editor-server.mjs');
-  const fsMod = import('node:fs').then((m) => m);
-  return fsMod.then(async (fs) => {
-    const src = fs.readFileSync(srcPath, 'utf8');
-    const patched = src.replace(
-      /'tui-term': 8112/,
-      `'tui-term': ${captureLauncherPort}`,
-    );
-    const td = mkdtempSync(join(tmpdir(), 'editor-server-test-'));
-    const patchedPath = join(td, 'editor-server.mjs');
-    writeFileSync(patchedPath, patched, 'utf8');
-    const proc = spawn(process.execPath, [patchedPath], {
+  return (async () => {
+    const proc = spawn(process.execPath, [srcPath], {
       env: {
         ...process.env,
         PORT: String(port),
         EDITOR_STATIC_ROOT: staticRoot,
+        ISONIM_BRIDGE_PORT_OFFSET: '',
+        ISONIM_BRIDGE_PORTS: `tui-term=${captureLauncherPort}`,
+        ISONIM_TUI_TERM_TOKEN_FILE: tokenFile,
+        EDITOR_SERVER_HOST: '127.0.0.1',
       },
       stdio: ['ignore', 'pipe', 'pipe'],
     });
@@ -98,7 +92,7 @@ function startEditorServer(staticRoot, port, captureLauncherPort) {
       });
     });
     return proc;
-  });
+  })();
 }
 
 function makeUpgradeRequest(host, port, path) {
@@ -107,6 +101,7 @@ function makeUpgradeRequest(host, port, path) {
       sock.write(
         `GET ${path} HTTP/1.1\r\n` +
           `Host: ${host}:${port}\r\n` +
+          `Origin: http://${host}:${port}\r\n` +
           `Upgrade: websocket\r\n` +
           `Connection: Upgrade\r\n` +
           `Sec-WebSocket-Key: ZmFrZWtleQ==\r\n` +
@@ -149,6 +144,9 @@ async function main() {
   // serve on GET / (avoids 404 on the liveness GET).
   const staticRoot = mkdtempSync(join(tmpdir(), 'editor-server-static-'));
   writeFileSync(join(staticRoot, 'index.html'), 'ok\n', 'utf8');
+  const token = randomBytes(32).toString('hex');
+  const tokenFile = join(staticRoot, 'tui-term.token');
+  writeFileSync(tokenFile, token + '\n', { mode: 0o600 });
 
   const capture = await startCaptureServer();
   const editorPort = await new Promise((resolve) => {
@@ -162,6 +160,7 @@ async function main() {
     staticRoot,
     editorPort,
     capture.port,
+    tokenFile,
   );
   try {
     // 1. /tui-bridge → upgraded to the capture server.
@@ -181,6 +180,8 @@ async function main() {
       'tui-bridge proxy must rewrite path to /: ' + c1.url);
     assert.equal(c1.host, `127.0.0.1:${capture.port}`,
       'Host header must be rewritten: ' + c1.host);
+    assert.equal(c1.protocols, `isonim-tui-serve.token.${token}`,
+      'the launch token must be added: ' + c1.protocols);
 
     // 2. /tui-bridge/extra/path → also matched (regex allows tail).
     const resp2 = await makeUpgradeRequest('127.0.0.1', editorPort,
