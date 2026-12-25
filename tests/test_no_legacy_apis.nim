@@ -6,13 +6,17 @@
 ## (`isonim/core/resource`, `isonim/core/suspense`, `isonim/core/transition`,
 ## `isonim/server/data_loading`) with `createAsync` / `createAsyncStream`,
 ## the `AsyncValue` they return and the loading boundary. The suspense
-## context and the transition procs are marked deprecated: they keep a count
-## that no boundary reads, and a transition's pending state is never visible.
+## context and the transition procs were removed too: they kept a count that
+## no boundary read, and a transition's pending state was never visible.
 ## An async value's `loading`, `pending`, `inFlight` and `done` say what a
 ## hand-kept pending flag said, and an answer to a replaced question is
 ## dropped by the async value itself, so no ViewModel counts generations to
-## recognise a stale one. This repository's own in-memory store `fake_db`
-## was replaced by each app's real service over a store.
+## recognise a stale one. The streaming renderer's hand-filled slot
+## (`ssrSuspense`, `resolveBoundary`, `renderToStringAsync` and the exported
+## `SuspenseBoundary`) was removed from `isonim/ssr/streaming`: content sent
+## after the shell is a loading boundary, `streamLoading`. This
+## repository's own in-memory store `fake_db` was replaced by each app's
+## real service over a store.
 ##
 ## WHAT THIS CHECKS, over every `*.nim`, `*.nims`, `*.ts` and `*.mjs` file
 ## of the app, service, editor and tool directories and of `tests/`
@@ -75,15 +79,18 @@ const
     "DeferredResource", "ResourceState", "ResourceFetcherInfo",
     "ownedResourceStates", "rsUnresolved", "rsPending", "rsReady",
     "rsRefreshing", "rsErrored",
-    # isonim/core/suspense (deprecated)
+    # isonim/core/suspense (removed)
     "SuspenseContext", "newSuspenseContext", "registerPending",
     "resolvePending", "inSuspense",
-    # isonim/core/transition (deprecated)
+    # isonim/core/transition (removed)
     "startTransition", "useTransition", "TransitionState",
+    # isonim/ssr/streaming's hand-filled slot (removed; `streamLoading`
+    # streams content after the shell)
+    "ssrSuspense", "resolveBoundary", "renderToStringAsync",
+    "SuspenseBoundary",
     # this repository's removed in-memory store
     "fake_db", "FakeDb"]
-    ## Matched as whole words. The streaming SSR placeholder
-    ## (`ssrSuspense`, `SuspenseBoundary`) is current API and is not listed.
+    ## Matched as whole words.
   RemovedModules = ["isonim/core/resource", "isonim/core/suspense",
                     "isonim/core/transition", "isonim/server/data_loading"]
   GenSuffixes = ["generation", "gen", "epoch", "requestid", "seqno", "token",
@@ -385,7 +392,7 @@ suite "the scanner reports a planted use":
 
   test "the current API is not reported":
     check removedUse("  let x = createAsync(ask, answer)") == ""
-    check removedUse("  ssrSuspense(fallback)") == ""
+    check removedUse("  raw ctx.streamLoading(body, fallback)") == ""
     check removedUse("  .row { transition: opacity 0.2s; }") == ""
     check removedUse("  el.style.transition = \"none\"") == ""
 
