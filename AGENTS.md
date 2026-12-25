@@ -527,8 +527,9 @@ reactive graph.
 ## No removed APIs, no hand-written async state
 
 `tests/test_no_legacy_apis.nim` fails when a source or test file names
-IsoNim's removed resource API, its deprecated suspense and transition
-placeholders, or this repository's removed `fake_db` store, and when a
+IsoNim's removed resource, suspense and transition APIs, its removed
+streaming slot API (`ssrSuspense` and the names that went with it; use
+`streamLoading`), or this repository's removed `fake_db` store, and when a
 ViewModel module or a shared service keeps a generation counter, a pending
 or loading signal of its own, or a hand-kept count of them. Use an async
 value (`isonim/services/async_value`) instead: it says whether its answer
