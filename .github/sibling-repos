@@ -36,5 +36,6 @@ nim-faststreams=ce27581a3e881f782f482cb66dc5b07a02bd615e  # nim-faststreams@stab
 nim-stew=83eb1157963b7f49351dbdd858355fa990bbe23c  # nim-stew@master
 # `repro.nim` threads isonim-android through `paths:`, not a `uses:` edge,
 # because its repro.nim declares no `library`; so the lock does not pin it
-# either. 712adbcb is the revision the lock pinned before that change.
+# either. 712adbcb is the revision this branch's lock pinned, which is on
+# isonim-android's dev.
 isonim-android=712adbcb0c414c26dcf02ee30428e951e4f0efb8  # isonim-android@dev
