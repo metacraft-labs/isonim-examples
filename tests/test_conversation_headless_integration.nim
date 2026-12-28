@@ -78,8 +78,10 @@ suite "conversation app, headless, real service behind a simulated network":
     check r.conversationsFirst < 2 * rtt
     # Batched: the transcript arrived in the same response as the list.
     check r.transcriptComplete == r.conversationsFirst
-    # 100 more conversations in pages of 50: two more round trips at least.
-    check r.conversationsComplete >= r.conversationsFirst + 2 * rtt
+    # 100 more conversations in pages of 50, both asked for at once: one
+    # more round trip, not one per page.
+    check r.conversationsComplete >= r.conversationsFirst + rtt
+    check r.conversationsComplete < r.conversationsFirst + 2 * rtt
     # The reply's first increment shows long before its last.
     check r.replyFirst >= rtt
     # The model produces it over about 400 ms.

@@ -111,7 +111,7 @@ suite "ConversationVM over mocks":
       # Nothing left to backfill: the list is complete with the first screen.
       check vm.readiness.completeAt("conversations") == 40
 
-  test "the rest of the list is backfilled page by page":
+  test "the rest of the list is backfilled, every page asked for at once":
     withFakeTime:
       let m = MockServices()
       let vm = newConversationVM(m.services, pageSize = 2,
@@ -121,24 +121,121 @@ suite "ConversationVM over mocks":
       check vm.conversations.val.len == 2
       check vm.remaining.val == 5
       check vm.backfilling.val
-      check m.calls[^1] == "page 2 3"
+      # The first screen said how long the list is: both pages at once.
+      check m.calls[^2 .. ^1] == @["page 2 3", "page 5 3"]
       check not vm.readiness.has("conversations")
+      ctx.step(10)
+      # A later page that arrives first waits for the one before it.
+      m.pages[1].resolve(ConversationPage(items: summaries(5, 2), offset: 5,
+                                          total: 7))
+      ctx.step(1)
+      check vm.conversations.val.len == 2
       ctx.step(10)
       m.pages[0].resolve(ConversationPage(items: summaries(2, 3), offset: 2,
                                           total: 7))
       ctx.step(1)
-      check vm.conversations.val.len == 5
-      check m.calls[^1] == "page 5 3"
-      ctx.step(10)
-      m.pages[1].resolve(ConversationPage(items: summaries(5, 2), offset: 5,
-                                          total: 7))
-      ctx.step(1)
       check vm.conversations.val.len == 7
+      check vm.conversations.val[2].id == summaries(2, 3)[0].id
+      check vm.conversations.val[5].id == summaries(5, 2)[0].id
       check vm.remaining.val == 0
       check not vm.backfilling.val
       check vm.readiness.firstAt("conversations") == 0
       check vm.readiness.completeAt("conversations") == 22
       check m.pages.len == 2
+
+  test "a list longer than the first screen said is asked for in a second round":
+    withFakeTime:
+      let m = MockServices()
+      let vm = newConversationVM(m.services, pageSize = 2,
+                                 backfillPageSize = 3)
+      m.initial[0].resolve(screen(5, 2))
+      ctx.step(1)
+      check m.pages.len == 1
+      # Two conversations were added meanwhile.
+      m.pages[0].resolve(ConversationPage(items: summaries(2, 3), offset: 2,
+                                          total: 7))
+      ctx.step(1)
+      check vm.conversations.val.len == 5
+      check m.calls[^1] == "page 5 3"
+      check vm.backfilling.val
+      m.pages[1].resolve(ConversationPage(items: summaries(5, 2), offset: 5,
+                                          total: 7))
+      ctx.step(1)
+      check vm.conversations.val.len == 7
+      check not vm.backfilling.val
+
+  test "the backfill asks in rounds of at most backfillConcurrency pages":
+    withFakeTime:
+      let m = MockServices()
+      let vm = newConversationVM(m.services, pageSize = 2,
+                                 backfillPageSize = 3, backfillConcurrency = 2)
+      m.initial[0].resolve(screen(11, 2))
+      ctx.step(1)
+      check m.calls[^2 .. ^1] == @["page 2 3", "page 5 3"]
+      check m.pages.len == 2
+      # The next round starts when the whole round has been shown.
+      m.pages[1].resolve(ConversationPage(items: summaries(5, 3), offset: 5,
+                                          total: 11))
+      ctx.step(1)
+      check m.pages.len == 2
+      check vm.conversations.val.len == 2
+      m.pages[0].resolve(ConversationPage(items: summaries(2, 3), offset: 2,
+                                          total: 11))
+      ctx.step(1)
+      check vm.conversations.val.len == 8
+      check m.calls[^1] == "page 8 3"
+      check m.pages.len == 3
+      m.pages[2].resolve(ConversationPage(items: summaries(8, 3), offset: 8,
+                                          total: 11))
+      ctx.step(1)
+      check vm.conversations.val.len == 11
+      check not vm.backfilling.val
+      check m.pages.len == 3
+
+  test "a page that arrived after a new conversation counts it, in any order":
+    withFakeTime:
+      let m = MockServices()
+      let vm = newConversationVM(m.services, pageSize = 2,
+                                 backfillPageSize = 3)
+      m.initial[0].resolve(screen(10, 2))
+      ctx.step(1)
+      # The later page arrives first, answered before the conversation
+      # below existed.
+      m.pages[1].resolve(ConversationPage(items: summaries(5, 3), offset: 5,
+                                          total: 10))
+      ctx.step(1)
+      vm.newConversation("Ideas")
+      m.creates[0].resolve(ConversationSummary(id: "n1", title: "Ideas"))
+      ctx.step(1)
+      # The earlier page arrives after it, and its total counts it.
+      m.pages[0].resolve(ConversationPage(items: summaries(2, 3), offset: 2,
+                                          total: 11))
+      ctx.step(1)
+      check vm.conversations.val.len == 9
+      check vm.totalConversations.val == 11
+      check vm.remaining.val == 2
+
+  test "a page size or concurrency below 1 is refused":
+    for (size, concurrency) in [(0, 6), (3, 0), (-1, 6)]:
+      expect ValueError:
+        discard newConversationVM(MockServices().services, autoLoad = false,
+          backfillPageSize = size, backfillConcurrency = concurrency)
+
+  test "a failing page fails the backfill and later pages are dropped":
+    withFakeTime:
+      let m = MockServices()
+      let vm = newConversationVM(m.services, pageSize = 2,
+                                 backfillPageSize = 3)
+      m.initial[0].resolve(screen(8, 2))
+      ctx.step(1)
+      check m.pages.len == 2
+      m.pages[0].reject("page unavailable")
+      ctx.step(1)
+      m.pages[1].resolve(ConversationPage(items: summaries(5, 3), offset: 5,
+                                          total: 8))
+      ctx.step(1)
+      check vm.conversations.val.len == 2
+      check not vm.backfilling.val
 
   test "a reply renders increment by increment and then joins the transcript":
     withFakeTime:

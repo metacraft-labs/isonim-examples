@@ -54,7 +54,7 @@
 ## to it; outside a reactive scope (an action, a test, a tool) `val` reads
 ## without subscribing.
 
-import std/[options, sequtils, strutils]
+import std/[options, sequtils, strutils, tables]
 
 import isonim/viewmodel
 import isonim/core/[signals, computation, batch]
@@ -88,14 +88,21 @@ type
 
   Created = object
     ## A conversation the user created, with how many pages of the list
-    ## had been read then: a page read after it counts it in its total.
+    ## had arrived then: a page that arrives after it counts it in its
+    ## total.
     summary: ConversationSummary
-    pagesBefore: int
+    arrivalsBefore: int
 
   ConversationVM* = ref object of ViewModel
     services: ConversationServices
     pageSize*: int
     backfillPageSize*: int
+    backfillConcurrency*: int        ## Backfill pages asked for at a time.
+    arrivals: int                    ## Backfill pages arrived, ever.
+    arrivalOf: Table[int, int]
+      ## For each page of the current backfill, by offset: its number among
+      ## `arrivals`. Pages are shown in list order, which need not be the
+      ## order they arrived in, and only arrival says what a total counts.
     readiness*: ReadinessMarks       ## Elements "conversations" and "transcript".
     replyReadiness*: ReadinessMarks  ## Element "reply", one load per prompt.
 
@@ -139,6 +146,10 @@ type
 const
   DefaultPageSize* = 20
   DefaultBackfillPageSize* = 50
+  DefaultBackfillConcurrency* = 6
+    ## Six: the connections a browser opens to one host over HTTP/1.1
+    ## (https://developer.mozilla.org/en-US/docs/Web/HTTP/Guides/Connection_management_in_HTTP_1.x),
+    ## so asking for more at once only queues them in the browser.
 
 # ---------------------------------------------------------------------------
 # Internals
@@ -146,28 +157,71 @@ const
 
 proc pagesFrom(vm: ConversationVM; start: Backfill):
     ServiceStream[ConversationPage] =
-  ## The rest of the list, page after page, as one stream. Cancelling it (a
-  ## new load) stops the paging: the page in flight is dropped and no
-  ## further page is asked for.
+  ## The rest of the list as one stream of pages, in list order. The first
+  ## screen says how long the list is, and the service answers each page by
+  ## its offset alone, so pages are asked for in rounds of up to
+  ## `backfillConcurrency` at once rather than each after the last has
+  ## arrived; the next round starts when every page of the last one has
+  ## been shown. Pages are emitted in order, each as soon as it and every
+  ## page before it have arrived. A
+  ## later total that is larger (the list grew) is read on to; an empty page
+  ## ends the list; when the last page asked for is short, reading goes on
+  ## from where it ended. Cancelling the stream (a new load) stops the
+  ## paging: pages still in flight are dropped (the service cannot stop
+  ## them). A page that fails fails the stream.
   newServiceStream[ConversationPage](proc(e: StreamEmitter[ConversationPage]) =
-    var have = start.offset
-    var total = start.total
-    proc next() =
-      if have >= total:
-        e.finish()
-        return
-      vm.services.loadConversations(have, vm.backfillPageSize).onComplete(
+    let size = vm.backfillPageSize
+    let window = max(1, vm.backfillConcurrency)
+    if size < 1:
+      e.fail("backfill page size must be at least 1, not " & $size)
+      return
+    vm.arrivalOf.clear()
+    var latest = start.total       # the largest total any page has said
+    var nextAsk = start.offset     # the next offset to ask for
+    var asked: seq[int]            # the offsets asked for, in order
+    var arrived = initTable[int, ConversationPage]()  # by index in `asked`
+    var emitted = 0                # pages emitted, in order
+    var ended = false
+    proc stopped(): bool = ended or not e.isActive
+    var fill: proc()
+    proc ask(i: int) =
+      # One page; a helper, so that each callback keeps its own index.
+      vm.services.loadConversations(asked[i], size).onComplete(
         proc(page: ConversationPage) =
-          e.emit(page)
-          if not e.isActive: return
-          if page.items.len == 0:
-            e.finish()
-            return
-          have += page.items.len
-          total = page.total
-          next(),
-        proc(message: string) = e.fail(message))
-    next())
+          if stopped(): return
+          inc vm.arrivals
+          vm.arrivalOf[page.offset] = vm.arrivals
+          arrived[i] = page
+          latest = max(latest, page.total)
+          var p: ConversationPage
+          # `pop` moves the page out; a `let` of the lookup could be a view
+          # into the table that deleting the entry destroys.
+          while emitted < asked.len and arrived.pop(emitted, p):
+            inc emitted
+            e.emit(p)
+            if not e.isActive: return
+            if p.items.len == 0:
+              ended = true
+              e.finish()
+              return
+            if emitted == asked.len and p.items.len < size:
+              nextAsk = asked[^1] + p.items.len
+          fill(),
+        proc(message: string) =
+          if stopped(): return
+          ended = true
+          e.fail(message))
+    fill = proc() =
+      # A round asks once every page asked so far has been shown.
+      if stopped() or emitted < asked.len: return
+      while asked.len - emitted < window and nextAsk < latest:
+        asked.add nextAsk
+        nextAsk += size
+        ask(asked.len - 1)
+      if emitted == asked.len:
+        ended = true
+        e.finish()
+    fill())
 
 proc message(p: Prompt): Message =
   ## The prompt as the transcript shows it before the service has answered.
@@ -261,7 +315,7 @@ proc newConversation*(vm: ConversationVM; title = "") =
   proc created(summary: ConversationSummary) =
     # Its transcript is known to be empty: shown without a fetch.
     vm.knownTranscript = some((summary.id, newSeq[Message]()))
-    let entry = Created(summary: summary, pagesBefore: vm.backfill.value.len)
+    let entry = Created(summary: summary, arrivalsBefore: vm.arrivals)
     batch proc() =
       discard vm.withdrawPrompt()
       vm.prompt.val = none(Prompt)
@@ -283,14 +337,23 @@ proc newConversation*(vm: ConversationVM; title = "") =
 proc newConversationVM*(services: ConversationServices;
                         pageSize = DefaultPageSize;
                         backfillPageSize = DefaultBackfillPageSize;
-                        autoLoad = true): ConversationVM =
+                        autoLoad = true;
+                        backfillConcurrency = DefaultBackfillConcurrency):
+    ConversationVM =
   ## A ViewModel over `services`. With `autoLoad` it starts loading the
-  ## first screen at once.
+  ## first screen at once. Raises `ValueError` for a page size, backfill
+  ## page size or backfill concurrency below 1.
+  for (name, value) in [("pageSize", pageSize),
+                        ("backfillPageSize", backfillPageSize),
+                        ("backfillConcurrency", backfillConcurrency)]:
+    if value < 1:
+      raise newException(ValueError, name & " must be at least 1, not " & $value)
   result = withViewModel proc(dispose: proc()): ConversationVM =
     let vm = ConversationVM(
       services: services,
       pageSize: pageSize,
       backfillPageSize: backfillPageSize,
+      backfillConcurrency: backfillConcurrency,
       readiness: newReadinessMarks("conversation:"),
       replyReadiness: newReadinessMarks("conversation:"),
       started: createSignal(false),
@@ -445,14 +508,20 @@ proc newConversationVM*(services: ConversationServices;
       if pages.len > 0 and pages[^1].items.len == 0:
         # The service had nothing more: the list is complete.
         return rows
-      var total =
-        if pages.len > 0: pages[^1].total
-        else: vm.screen.val.conversations.total
+      # The total of the page that arrived last: pages are shown in list
+      # order, which need not be the order they arrived in.
+      var total = vm.screen.val.conversations.total
+      var lastArrival = 0
+      for p in pages:
+        let n = vm.arrivalOf.getOrDefault(p.offset)
+        if n > lastArrival:
+          lastArrival = n
+          total = p.total
       let first = vm.screen.val.conversations.items
       for c in vm.created.val:
-        # Counted by no total yet: no page was read after it, and the first
+        # Counted by no total yet: no page arrived after it, and the first
         # screen was answered before it existed.
-        if c.pagesBefore >= pages.len and
+        if c.arrivalsBefore >= lastArrival and
             not first.anyIt(it.id == c.summary.id):
           inc total
       max(total, rows))
