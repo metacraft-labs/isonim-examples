@@ -355,15 +355,18 @@ proc newConversationVM*(services: ConversationServices;
         # Shown once: reopening the conversation later reads it again.
         if vm.knownTranscript.isSome and vm.knownTranscript.get[0] == id.get:
           result = some(vm.knownTranscript.get[1])
-          vm.knownTranscript.reset())
+          vm.knownTranscript.reset(),
+      # Another conversation's transcript is never shown while this one
+      # loads: each conversation is a first load, so the View draws its
+      # skeleton from `loading` alone.
+      keepPrevious = false)
     # The transcript with the prompts the service has not answered yet, each
     # shown only over its own conversation's transcript.
     vm.shown = createOverlay(vm.messages, transcriptOf)
-    vm.transcriptLoading = createMemo(proc(): bool =
-      vm.messages.loading or vm.messages.pending)
+    vm.transcriptLoading = createMemo(proc(): bool = vm.messages.loading)
     vm.transcript = createMemo(proc(): seq[Message] =
-      # Only the selected conversation's own messages, never another's held
-      # while its transcript loads or after it failed.
+      # Only the selected conversation's own messages: a failed load keeps
+      # nothing older on screen.
       if vm.messages.ready: vm.shown.val else: @[])
     vm.transcriptError = createMemo(proc(): string = vm.messages.error)
 
