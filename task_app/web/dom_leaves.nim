@@ -9,7 +9,7 @@
 when not defined(js):
   {.error: "task_app/web/dom_leaves is JS-only".}
 
-import std/[strutils, tables]
+import std/[dom, strutils, tables]
 
 import isonim/core/signals
 import isonim/core/computation
@@ -24,12 +24,30 @@ export dom_renderer
 type
   LeafRenderer = DomRenderer
   LeafNode = DomElement
+  LeafEvent = Event
 
 proc typedText(r: DomRenderer; input: DomElement): string =
   r.inputValue(input)
 
 proc showText(r: DomRenderer; input: DomElement; text: string) =
   r.setInputValue(input, text)
+
+proc jsEventRepeat(ev: Event): bool {.importjs: "Boolean(#.repeat)".}
+
+proc eventKey(ev: LeafEvent): string =
+  ## The browser listener receives `Event`; `key` lives on `KeyboardEvent`.
+  $cast[KeyboardEvent](ev).key
+
+proc eventIsComposing(ev: LeafEvent): bool =
+  ## True while an input method is still composing text (`KeyboardEvent`),
+  ## including Safari's post-composition Enter (`keyCode == 229` with
+  ## `isComposing == false`).
+  let ke = cast[KeyboardEvent](ev)
+  ke.isComposing or ke.keyCode == 229
+
+proc eventRepeat(ev: LeafEvent): bool =
+  ## True when the key is held down and auto-repeating (`KeyboardEvent.repeat`).
+  jsEventRepeat(ev)
 
 proc Loading(r: DomRenderer; parent: DomElement; body: proc(): DomElement;
              fallback: proc(): DomElement) =
