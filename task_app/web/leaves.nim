@@ -40,11 +40,28 @@ import task_app/core/vm
 type
   LeafRenderer = MockRenderer
   LeafNode = MockNode
+  LeafEvent = MockEvent
 
 proc typedText(r: MockRenderer; input: MockNode): string =
   input.attributes.getOrDefault("value")
 
 proc showText(r: MockRenderer; input: MockNode; text: string) =
   r.setAttribute(input, "value", text)
+
+proc eventKey(ev: LeafEvent): string =
+  ## `MockEvent.key` is the mock's analogue of `KeyboardEvent.key`.
+  ev.key
+
+proc eventIsComposing(ev: LeafEvent): bool =
+  ## `MockEvent` carries `key` and modifiers; it has no `isComposing`.
+  ## Headless tests therefore cannot hold an IME composition open.
+  discard ev
+  false
+
+proc eventRepeat(ev: LeafEvent): bool =
+  ## `MockEvent` carries `key` and modifiers; it has no `repeat`.
+  ## Headless tests therefore cannot dispatch a key-repeat event.
+  discard ev
+  false
 
 include task_app/web/leaves_body

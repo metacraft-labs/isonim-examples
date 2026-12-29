@@ -77,6 +77,23 @@ proc makeAddTaskHandler(r: LeafRenderer; vm: TaskAppVM;
     vm.setInputText(r.typedText(inp))
     vm.submitDraft()
 
+proc makeEnterSubmitHandler*(r: LeafRenderer; vm: TaskAppVM;
+                             inp: LeafNode): proc(ev: LeafEvent) =
+  ## Enter takes the same path as the Add Task button, once per press.
+  ## Other keys do nothing. Auto-repeated `keydown` events while Enter is
+  ## held down (`repeat` on the browser event) do nothing, so a pending
+  ## save does not add duplicates before the input clears. While an input
+  ## method is still composing (`isComposing`, or `keyCode == 229` on
+  ## Safari after composition ends) Enter confirms the composition and
+  ## does not add a task. The mock event has `key` and no `isComposing`
+  ## or `repeat`; the including module supplies all three readers.
+  let add = makeAddTaskHandler(r, vm, inp)
+  result = proc(ev: LeafEvent) =
+    if eventRepeat(ev): return
+    if eventIsComposing(ev): return
+    if eventKey(ev) != "Enter": return
+    add()
+
 proc makeFilterClickHandler(vm: TaskAppVM; fm: FilterMode): proc() =
   result = proc() =
     vm.setFilter(fm)
@@ -108,10 +125,11 @@ proc appShell*(r: LeafRenderer; vm: TaskAppVM): LeafNode =
 
 proc taskInput*(r: LeafRenderer; vm: TaskAppVM): LeafNode =
   ## Text input + add button. The input node is captured via the DSL
-  ## `ref =` form; the click handler reads the input's current value at
-  ## submit time. The seeded `value` attribute mirrors `vm.inputText`
-  ## through a `createRenderEffect` so a programmatic
-  ## `vm.setInputText("…")` is reflected without rebuilding the node.
+  ## `ref =` form; the click handler and the Enter key handler read the
+  ## input's current value at submit time. The seeded `value` attribute
+  ## mirrors `vm.inputText` through a `createRenderEffect` so a
+  ## programmatic `vm.setInputText("…")` is reflected without rebuilding
+  ## the node.
   ##
   ## The wrapper is a card-style row carrying the input and the Add CTA
   ## side by side. The input is bezel-less: it lives inside the card, so
@@ -144,6 +162,8 @@ proc taskInput*(r: LeafRenderer; vm: TaskAppVM): LeafNode =
     r.showText(inputRef, vm.inputText.val)
   r.addEventListener(addBtnRef, "click",
                      makeAddTaskHandler(r, vm, inpRef))
+  r.addEventListener(inpRef, "keydown",
+                     makeEnterSubmitHandler(r, vm, inpRef))
 
 proc makeFilterSelectionEffect(r: LeafRenderer; vm: TaskAppVM;
                                btn: LeafNode; fm: FilterMode) =

@@ -115,7 +115,7 @@ test-all: test-orc test-arc test-refc test-threads-off test-js
 # rather than the `tests` glob because the other tests are synchronous C
 # tests, written for and run by the native recipes above, not for JS. Add a
 # test here when it is written to run on JS.
-js-tests := "tests/test_actions_save_and_build.nim"
+js-tests := "tests/test_actions_save_and_build.nim tests/test_task_web_end_to_end.nim"
 
 # Runs EVERY entry and reports at the end, like the C recipes above.
 test-js:
