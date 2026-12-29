@@ -45,7 +45,9 @@
 //    read, or `ISONIM_DAEMON_HOST` is not `localhost` or a loopback IP
 //    address as written (the daemon listens on loopback only, and its token
 //    goes to no other host), the request is a 502 and nothing is
-//    forwarded. It is never logged, and no reply carries it.
+//    forwarded. `localhost` is reached at 127.0.0.1, never by a name
+//    lookup; a daemon on `::1` is named by that address. It is never
+//    logged, and no reply carries it.
 //
 // The editor JS bundle is responsible for producing `ws://<location.host>/bridge/<backend>`
 // URLs (see `bridgeUrlForBackend` in src/isonim/editor/streaming_preview.nim).
@@ -105,6 +107,10 @@ function isLoopbackHost(host) {
   return isIPv6(host) && new URL(`http://[${host}]/`).hostname === '[::1]';
 }
 const DAEMON_IS_LOOPBACK = isLoopbackHost(DAEMON_HOST);
+// The address the proxy connects to. `localhost` is 127.0.0.1, where the
+// daemon listens: looked up by name it can also answer `::1`, where another
+// listener on the same port would get the token.
+const DAEMON_ADDRESS = DAEMON_HOST === 'localhost' ? '127.0.0.1' : DAEMON_HOST;
 
 // The daemon's launch token file: see the header. Read at each `/api/`
 // request, never at startup, and never logged.
@@ -251,7 +257,10 @@ function proxyToDaemon(req, res) {
   const headers = { ...req.headers };
   headers[REVIEW_TOKEN_HEADER] = token;
   delete headers.host;
-  headers.host = `${DAEMON_HOST}:${DAEMON_PORT}`;
+  // An IPv6 address goes in brackets and in its short form: a daemon started
+  // on `::1` answers to `[::1]:<port>` and refuses the bare address.
+  const name = isIPv6(DAEMON_HOST) ? new URL(`http://[${DAEMON_HOST}]/`).hostname : DAEMON_HOST;
+  headers.host = `${name}:${DAEMON_PORT}`;
   // The browser's `Origin` was checked here (`refusedByOrigin`). The
   // daemon admits only the origins it is told to and refuses any other, so
   // it is not forwarded: to the daemon this is a same-host client.
@@ -259,7 +268,7 @@ function proxyToDaemon(req, res) {
 
   const upstream = httpRequest(
     {
-      host: DAEMON_HOST,
+      host: DAEMON_ADDRESS,
       port: DAEMON_PORT,
       method: req.method,
       path: req.url,

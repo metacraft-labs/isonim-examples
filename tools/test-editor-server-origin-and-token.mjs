@@ -49,6 +49,15 @@
 //      nothing is forwarded. The test writes 127.0.0.1 as one number
 //      (`2130706433`) and as `127.1`, which reach the capture daemon, so a
 //      proxy that sent the token there would show.
+//  12. An `ISONIM_DAEMON_HOST` of `localhost` is 127.0.0.1, where the daemon
+//      listens: with the daemon on 127.0.0.1 and another listener on `::1`
+//      at the same port, every `/api/` request reaches the daemon, with the
+//      token, and the other listener gets nothing. (Skipped, saying so,
+//      where `::1` cannot be listened on.) It shows the mistake only on a
+//      host whose first answer for `localhost` is `::1`.
+//  13. An `ISONIM_DAEMON_HOST` of `::1`, in any spelling, is reached there,
+//      under the name `[::1]:<port>`, which such a daemon answers to; it refuses
+//      the address without brackets.
 //
 // Real subprocesses and real TCP; the "launchers" and the "daemon" are
 // capture servers that record what reaches them.
@@ -216,6 +225,8 @@ function apiGet(port, origin) {
 const settle = () => new Promise((r) => setTimeout(r, 50));
 
 const cases = [];
+// Cases that could not do their check on this host.
+let skipped = 0;
 function test(name, fn) {
   cases.push({ name, fn });
 }
@@ -601,6 +612,59 @@ for (const host of ['2130706433', '127.1']) {
   });
 }
 
+// A capture server on `[::1]:port`; null, with the reason printed, where
+// `::1` cannot be listened on.
+async function listenOnIpv6Loopback(port) {
+  const seen = [];
+  const server = createServer((req, res) => {
+    seen.push({ host: req.headers.host, token: req.headers['x-isonim-review-token'] });
+    res.writeHead(200, { 'content-type': 'text/plain' });
+    res.end('ipv6');
+  });
+  const failed = await new Promise((resolve) => {
+    server.once('error', resolve);
+    server.listen(port, '::1', () => resolve(null));
+  });
+  if (failed === null) return { server, seen };
+  skipped += 1;
+  console.log(`# SKIP: no listener on [::1]:${port} here: ${failed.code || failed}`);
+  return null;
+}
+
+test('a daemon host of localhost is 127.0.0.1, never another listener on ::1', async () => {
+  await withSetup(async ({ server, daemon, reviewToken }) => {
+    const other = await listenOnIpv6Loopback(daemon.port);
+    if (other === null) return;
+    try {
+      for (const method of ['GET', 'POST', 'OPTIONS']) {
+        assert.match(await api(server.port, method), /^HTTP\/1\.1 200/);
+      }
+      await settle();
+      assert.deepEqual(other.seen, [], 'the listener on ::1 got a request');
+      assert.deepEqual(daemon.seen.map((r) => r.token), Array(3).fill(reviewToken));
+    } finally {
+      await new Promise((r) => other.server.close(r));
+    }
+  }, { env: { ISONIM_DAEMON_HOST: 'localhost' } });
+});
+
+for (const host of ['::1', '0:0:0:0:0:0:0:1']) {
+  test(`a daemon on ::1, written ${host}, gets its own name and the token`, async () => {
+    await withSetup(async ({ server, daemon, reviewToken }) => {
+      const v6 = await listenOnIpv6Loopback(daemon.port);
+      if (v6 === null) return;
+      try {
+        assert.match(await api(server.port, 'GET'), /^HTTP\/1\.1 200/);
+        await settle();
+        assert.deepEqual(v6.seen, [{ host: `[::1]:${daemon.port}`, token: reviewToken }]);
+        assert.deepEqual(daemon.seen, [], 'the listener on 127.0.0.1 got a request');
+      } finally {
+        await new Promise((r) => v6.server.close(r));
+      }
+    }, { env: { ISONIM_DAEMON_HOST: host } });
+  });
+}
+
 test('an unreachable tui-term launcher is a 502', async () => {
   await withSetup(async ({ term, own, ask }) => {
     await new Promise((r) => term.server.close(r));
@@ -629,5 +693,5 @@ for (const { name, fn } of cases) {
     console.log(`not ok - ${name}\n  ${String(err && err.stack ? err.stack : err).replace(/\n/g, '\n  ')}`);
   }
 }
-console.log(`${cases.length - failed}/${cases.length} passed`);
+console.log(`${cases.length - failed - skipped}/${cases.length} passed, ${skipped} skipped`);
 process.exit(failed ? 1 : 0);

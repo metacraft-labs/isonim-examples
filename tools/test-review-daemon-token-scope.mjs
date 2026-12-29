@@ -1,7 +1,7 @@
 // tools/test-review-daemon-token-scope.mjs — a browser context given the
 // review daemon's launch token (`review-daemon-token.mjs`, as
 // `editor-screenshot.mjs` gives it) sends it on its requests to the
-// daemon's origin and on no other (SEC-972).
+// daemon's origin and on no other.
 //
 // A real Chromium (Playwright) loads a page from one server that pulls a
 // stylesheet and a script from a second one, the way the editor pages pull
@@ -13,11 +13,18 @@
 //   3. Each server was reached (the page, both CDN files, the daemon's image
 //      and fetch), so the absence in 2 is not an empty capture.
 //
-// A second test (SEC-1253): when the daemon answers an image, a `fetch` and a
+// A second test: when the daemon answers an image, a `fetch` and a
 // navigation by sending the page on to another 127.0.0.1 origin, that origin
 // receives nothing (the page is not sent on) and never the header; an answer
 // that points to another URL on the daemon's origin is followed, and that
 // request carries the token too.
+//
+// A third: asking for an event stream does not let a page send a
+// request on with the token. A `fetch` to a daemon URL that answers by
+// sending the page on, with `Accept: text/event-stream`, as a GET to any path
+// or to a stream path, reaches no other origin. A POST to the daemon's
+// prompt stream that asks for one gets the stream while it is still open,
+// with the token.
 import test from "node:test";
 import assert from "node:assert/strict";
 import { createServer } from "node:http";
@@ -136,6 +143,74 @@ test("test_the_daemon_cannot_send_the_page_on_with_the_token", async () => {
   // The daemon was asked for each, with the token; the answer that stays on
   // its origin was followed.
   for (const p of ["/go-image", "/go-fetch", "/go-page", "/same", "/ok"]) {
+    assert.ok(daemon.seen.some((r) => r.path === p), `${p} not reached: ${JSON.stringify(daemon.seen)}`);
+  }
+  for (const r of daemon.seen) assert.equal(r.token, token, r.path);
+});
+
+test("test_asking_for_an_event_stream_does_not_send_the_page_on", async () => {
+  const { chromium } = loadPlaywright();
+  const token = randomBytes(32).toString("hex");
+  const other = await capture((req, res) => {
+    res.writeHead(200, { "access-control-allow-origin": "*", "content-type": "text/plain" });
+    res.end("other");
+  });
+  const elsewhere = `http://127.0.0.1:${other.port}`;
+  const open = [];
+  const daemon = await capture((req, res) => {
+    const cors = { "access-control-allow-origin": "*", "access-control-allow-headers": "*" };
+    if (req.method === "OPTIONS") { res.writeHead(204, cors); res.end(); return; }
+    if (req.method === "POST" && req.url === "/api/agent/prompts") {
+      res.writeHead(200, { ...cors, "content-type": "text/event-stream" });
+      res.write("data: first\n\n");
+      open.push(res);
+      return;
+    }
+    const to = { "/go-fetch": `${elsewhere}/go-fetch`, "/api/agent/prompts": `${elsewhere}/prompts` }[req.url];
+    res.writeHead(to ? 302 : 404, { ...cors, "content-type": "text/plain", ...(to ? { location: to } : {}) });
+    res.end("");
+  });
+  const page = await capture((req, res) => {
+    res.writeHead(200, { "content-type": "text/html" });
+    res.end(`<!doctype html><html><body><script>
+      const d = "http://127.0.0.1:${daemon.port}";
+      const sse = { accept: "text/event-stream" };
+      const tried = (r) => r.then(() => "reached", () => "refused");
+      (async () => {
+        const a = await tried(fetch(d + "/go-fetch", { headers: sse }));
+        const b = await tried(fetch(d + "/api/agent/prompts", { headers: sse }));
+        const r = await fetch(d + "/api/agent/prompts", { method: "POST", headers: { ...sse, "content-type": "application/json" }, body: "{}" });
+        const { value } = await r.body.getReader().read();
+        document.title = a + ":" + b + ":" + new TextDecoder().decode(value).trim();
+      })();
+    </script></body></html>`);
+  });
+  let browser;
+  let title = "";
+  try {
+    browser = await chromium.launch({
+      headless: true,
+      ...(process.env.PLAYWRIGHT_CHROMIUM_EXECUTABLE
+        ? { executablePath: process.env.PLAYWRIGHT_CHROMIUM_EXECUTABLE } : {}),
+    });
+    const context = await browser.newContext();
+    await sendReviewTokenToDaemon(context, `http://127.0.0.1:${daemon.port}`, token);
+    const tab = await context.newPage();
+    await tab.goto(`http://127.0.0.1:${page.port}/`);
+    await tab.waitForFunction(() => document.title.endsWith(":data: first"));
+    title = await tab.title();
+  } finally {
+    await browser?.close();
+    for (const r of open) r.end();
+    for (const s of [daemon, other, page]) s.server.close();
+  }
+  // Nothing reached the other origin, with or without the header.
+  for (const r of other.seen) assert.equal(r.token, undefined, `${r.path} carried the header`);
+  assert.deepEqual(other.seen.map((r) => r.path), [], JSON.stringify(other.seen));
+  // Both answers that pointed elsewhere were refused; the stream arrived open.
+  assert.equal(title, "refused:refused:data: first");
+  // The daemon was asked for each, always with the token.
+  for (const p of ["/go-fetch", "/api/agent/prompts"]) {
     assert.ok(daemon.seen.some((r) => r.path === p), `${p} not reached: ${JSON.stringify(daemon.seen)}`);
   }
   for (const r of daemon.seen) assert.equal(r.token, token, r.path);
