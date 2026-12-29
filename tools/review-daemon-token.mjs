@@ -15,10 +15,23 @@ export const REVIEW_TOKEN_HEADER = "X-IsoNim-Review-Token";
 // step at a time: when the daemon's answer points to another URL on its own
 // origin, that URL is asked here in turn, and the final answer is handed to
 // the page. An answer that points to any other origin is refused, so every
-// request that carries the token is to the daemon's exact origin. An event
-// stream, which never ends and so cannot be answered whole, goes on with the
-// token (the daemon's streams stay on its origin).
+// request that carries the token is to the daemon's exact origin.
+//
+// The daemon's two event streams, which never end and so cannot be answered
+// whole, go on with the token as the browser sent them: a POST to one of
+// `STREAM_PATHS` that asks for `text/event-stream`. Those routes answer with
+// the stream itself and never point elsewhere; the browser would follow such
+// an answer with the token, so a route that may do so doesn't belong in the
+// list. Asking for an event stream anywhere else changes
+// nothing: the request is sent from here like any other.
 const MAX_STEPS = 20;
+const STREAM_PATHS = new Set(["/api/agent/prompts", "/api/campaign/start"]);
+
+function isDaemonStream(request, headers) {
+  return request.method() === "POST"
+    && STREAM_PATHS.has(new URL(request.url()).pathname)
+    && (headers.accept || "").includes("text/event-stream");
+}
 
 export async function sendReviewTokenToDaemon(context, daemonUrl, token) {
   const origin = new URL(daemonUrl).origin;
@@ -27,7 +40,7 @@ export async function sendReviewTokenToDaemon(context, daemonUrl, token) {
     async (route) => {
       const request = route.request();
       const headers = { ...request.headers(), [REVIEW_TOKEN_HEADER]: token };
-      if ((headers.accept || "").includes("text/event-stream")) {
+      if (isDaemonStream(request, headers)) {
         return route.continue({ headers });
       }
       let url = request.url();
