@@ -8,8 +8,8 @@ name: CI
 # just's default shell has no pipefail (fixed separately in the Justfile).
 #
 # Siblings are cloned by `setup-dev-env`, which delegates to `clone-siblings`
-# and resolves each name in `.github/sibling-repos` against the per-commit
-# workspace lock in the manifest repo. That is the single approved sibling
+# and resolves each name in `.github/sibling-repos` against this commit's
+# `repro.lock`. That is the single approved sibling
 # revision source (codetracer-specs/Testing/Cross-Repo-CI-Integration.md); a
 # second hand-pinned `actions/checkout` would be another place for revisions to
 # drift away from what the workspace actually builds.
@@ -29,6 +29,9 @@ on:
 concurrency:
   group: ${{ github.workflow }}-${{ github.event_name == 'pull_request' && format('pr-{0}', github.event.pull_request.number) || github.run_id }}
   cancel-in-progress: ${{ github.event_name == 'pull_request' }}
+
+permissions:
+  contents: read
 
 jobs:
   # The Linux arm64 jobs run on GitHub's own ARM runners. The called workflow
@@ -52,25 +55,14 @@ jobs:
         runner: [[self-hosted, linux, x64], [self-hosted, macos, arm64]]
     runs-on: ${{ matrix.runner }}
     steps:
-      # The manifest repo holding the workspace locks (metacraft-manifests) is
-      # private, so `secrets.GITHUB_TOKEN` cannot read it. Mint an installation
-      # token from the org's CI Token Provider app instead. The app id is an ORG
-      # VARIABLE and only the private key is a secret -- `secrets.
-      # CI_TOKEN_PROVIDER_APP_ID` does not exist and expands to the empty string.
-      - name: Generate CI token
-        id: app-token
-        uses: actions/create-github-app-token@v1
-        with:
-          app-id: ${{ vars.CI_TOKEN_PROVIDER_APP_ID }}
-          private-key: ${{ secrets.CI_TOKEN_PROVIDER_PRIVATE_KEY }}
-          owner: metacraft-labs
-
       - uses: actions/checkout@v4
       - name: Setup dev env (clones .github/sibling-repos at lock revisions)
         uses: metacraft-labs/metacraft-github-actions/setup-dev-env@dev
         with:
           env-flavor: nix
-          gh-token: ${{ steps.app-token.outputs.token }}
+          # Every sibling is public, so the job's own token is enough.
+          gh-token: ${{ github.token }}
+          repositories: isonim-examples
           substituters: ${{ vars.SUBSTITUTERS }}
           trusted-public-keys: ${{ vars.TRUSTED_PUBLIC_KEYS }}
       - run: dev-exec just lint
@@ -98,6 +90,7 @@ jobs:
         with:
           env-flavor: nix
           gh-token: ${{ github.token }}
+          repositories: isonim-examples
           substituters: ${{ vars.SUBSTITUTERS }}
           trusted-public-keys: ${{ vars.TRUSTED_PUBLIC_KEYS }}
 
@@ -129,25 +122,14 @@ jobs:
         runner: [[self-hosted, linux, x64], [self-hosted, macos, arm64]]
     runs-on: ${{ matrix.runner }}
     steps:
-      # The manifest repo holding the workspace locks (metacraft-manifests) is
-      # private, so `secrets.GITHUB_TOKEN` cannot read it. Mint an installation
-      # token from the org's CI Token Provider app instead. The app id is an ORG
-      # VARIABLE and only the private key is a secret -- `secrets.
-      # CI_TOKEN_PROVIDER_APP_ID` does not exist and expands to the empty string.
-      - name: Generate CI token
-        id: app-token
-        uses: actions/create-github-app-token@v1
-        with:
-          app-id: ${{ vars.CI_TOKEN_PROVIDER_APP_ID }}
-          private-key: ${{ secrets.CI_TOKEN_PROVIDER_PRIVATE_KEY }}
-          owner: metacraft-labs
-
       - uses: actions/checkout@v4
       - name: Setup dev env (clones .github/sibling-repos at lock revisions)
         uses: metacraft-labs/metacraft-github-actions/setup-dev-env@dev
         with:
           env-flavor: nix
-          gh-token: ${{ steps.app-token.outputs.token }}
+          # Every sibling is public, so the job's own token is enough.
+          gh-token: ${{ github.token }}
+          repositories: isonim-examples
           substituters: ${{ vars.SUBSTITUTERS }}
           trusted-public-keys: ${{ vars.TRUSTED_PUBLIC_KEYS }}
       - run: dev-exec just test-matrix
@@ -175,6 +157,7 @@ jobs:
         with:
           env-flavor: nix
           gh-token: ${{ github.token }}
+          repositories: isonim-examples
           substituters: ${{ vars.SUBSTITUTERS }}
           trusted-public-keys: ${{ vars.TRUSTED_PUBLIC_KEYS }}
 
@@ -194,25 +177,14 @@ jobs:
     name: Test (macOS)
     runs-on: [self-hosted, macos, arm64]
     steps:
-      # The manifest repo holding the workspace locks (metacraft-manifests) is
-      # private, so `secrets.GITHUB_TOKEN` cannot read it. Mint an installation
-      # token from the org's CI Token Provider app instead. The app id is an ORG
-      # VARIABLE and only the private key is a secret -- `secrets.
-      # CI_TOKEN_PROVIDER_APP_ID` does not exist and expands to the empty string.
-      - name: Generate CI token
-        id: app-token
-        uses: actions/create-github-app-token@v1
-        with:
-          app-id: ${{ vars.CI_TOKEN_PROVIDER_APP_ID }}
-          private-key: ${{ secrets.CI_TOKEN_PROVIDER_PRIVATE_KEY }}
-          owner: metacraft-labs
-
       - uses: actions/checkout@v4
       - name: Setup dev env (clones .github/sibling-repos at lock revisions)
         uses: metacraft-labs/metacraft-github-actions/setup-dev-env@dev
         with:
           env-flavor: nix
-          gh-token: ${{ steps.app-token.outputs.token }}
+          # Every sibling is public, so the job's own token is enough.
+          gh-token: ${{ github.token }}
+          repositories: isonim-examples
           substituters: ${{ vars.SUBSTITUTERS }}
           trusted-public-keys: ${{ vars.TRUSTED_PUBLIC_KEYS }}
       - run: dev-exec just test-matrix
@@ -235,25 +207,14 @@ jobs:
         threads: [on, off]
     runs-on: ${{ matrix.runner }}
     steps:
-      # The manifest repo holding the workspace locks (metacraft-manifests) is
-      # private, so `secrets.GITHUB_TOKEN` cannot read it. Mint an installation
-      # token from the org's CI Token Provider app instead. The app id is an ORG
-      # VARIABLE and only the private key is a secret -- `secrets.
-      # CI_TOKEN_PROVIDER_APP_ID` does not exist and expands to the empty string.
-      - name: Generate CI token
-        id: app-token
-        uses: actions/create-github-app-token@v1
-        with:
-          app-id: ${{ vars.CI_TOKEN_PROVIDER_APP_ID }}
-          private-key: ${{ secrets.CI_TOKEN_PROVIDER_PRIVATE_KEY }}
-          owner: metacraft-labs
-
       - uses: actions/checkout@v4
       - name: Setup dev env (clones .github/sibling-repos at lock revisions)
         uses: metacraft-labs/metacraft-github-actions/setup-dev-env@dev
         with:
           env-flavor: nix
-          gh-token: ${{ steps.app-token.outputs.token }}
+          # Every sibling is public, so the job's own token is enough.
+          gh-token: ${{ github.token }}
+          repositories: isonim-examples
           substituters: ${{ vars.SUBSTITUTERS }}
           trusted-public-keys: ${{ vars.TRUSTED_PUBLIC_KEYS }}
       - run: dev-exec just _matrix ${{ matrix.mm }} ${{ matrix.mode }} ${{ matrix.threads }}
@@ -287,6 +248,7 @@ jobs:
         with:
           env-flavor: nix
           gh-token: ${{ github.token }}
+          repositories: isonim-examples
           substituters: ${{ vars.SUBSTITUTERS }}
           trusted-public-keys: ${{ vars.TRUSTED_PUBLIC_KEYS }}
 
@@ -308,25 +270,14 @@ jobs:
         runner: [[self-hosted, linux, x64], [self-hosted, macos, arm64]]
     runs-on: ${{ matrix.runner }}
     steps:
-      # The manifest repo holding the workspace locks (metacraft-manifests) is
-      # private, so `secrets.GITHUB_TOKEN` cannot read it. Mint an installation
-      # token from the org's CI Token Provider app instead. The app id is an ORG
-      # VARIABLE and only the private key is a secret -- `secrets.
-      # CI_TOKEN_PROVIDER_APP_ID` does not exist and expands to the empty string.
-      - name: Generate CI token
-        id: app-token
-        uses: actions/create-github-app-token@v1
-        with:
-          app-id: ${{ vars.CI_TOKEN_PROVIDER_APP_ID }}
-          private-key: ${{ secrets.CI_TOKEN_PROVIDER_PRIVATE_KEY }}
-          owner: metacraft-labs
-
       - uses: actions/checkout@v4
       - name: Setup dev env (clones .github/sibling-repos at lock revisions)
         uses: metacraft-labs/metacraft-github-actions/setup-dev-env@dev
         with:
           env-flavor: nix
-          gh-token: ${{ steps.app-token.outputs.token }}
+          # Every sibling is public, so the job's own token is enough.
+          gh-token: ${{ github.token }}
+          repositories: isonim-examples
           substituters: ${{ vars.SUBSTITUTERS }}
           trusted-public-keys: ${{ vars.TRUSTED_PUBLIC_KEYS }}
       - run: dev-exec just nix-build
@@ -348,6 +299,7 @@ jobs:
         with:
           env-flavor: nix
           gh-token: ${{ github.token }}
+          repositories: isonim-examples
           substituters: ${{ vars.SUBSTITUTERS }}
           trusted-public-keys: ${{ vars.TRUSTED_PUBLIC_KEYS }}
 
