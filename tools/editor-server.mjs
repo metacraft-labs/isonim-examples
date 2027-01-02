@@ -285,6 +285,9 @@ function proxyToDaemon(req, res) {
     }
     res.end(`daemon proxy error: ${e.message}`);
   });
+  // A page that leaves ends its request at the daemon too. Otherwise an event
+  // stream it was reading stays open there for as long as this server runs.
+  res.on('close', () => upstream.destroy());
   req.pipe(upstream);
 }
 

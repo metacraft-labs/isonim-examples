@@ -195,6 +195,17 @@ just editor-build
 just editor-serve
 ```
 
+`just editor-serve` starts isonim's launcher (`../isonim/tools/editor_server.py`),
+which runs the daemon behind the editor's agent API for this project next to
+the editor server and ends it with the server. It builds the daemon in
+`../isonim` first, which needs `repro` and takes minutes the first time;
+`just editor-serve --daemon-binary <file>` takes one that is built. That
+daemon serves the agent API only, and `ISONIM_DAEMON_HOST` and
+`ISONIM_DAEMON_PORT` do not select another: use `--daemon-url <url>` for one
+that is running, such as a daemon with the design-review routes. `PORT` moves the editor to another port. `just editor-launch`
+does the same without building the editor and the launchers again, and
+`just test-editor-launch` tests it.
+
 The editor renders a combined catalog (Foundations / Components /
 Patterns / Pages / Flows for the demo apps), plus the edge-strip chrome:
 the left-edge strip exposes the Web / TUI / GPUI / Freya / Cocoa / Android

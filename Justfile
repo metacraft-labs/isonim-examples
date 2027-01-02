@@ -410,15 +410,36 @@ editor-build:
                 build/editor/vendor/MANIFEST.txt
     @echo "Built: build/editor/ - open build/editor/index.html"
 
-# Serve the editor at http://127.0.0.1:8091, proxying /bridge/<backend>
-# WebSocket connections to the per-backend launcher ports. The server
-# listens on loopback only; from another machine, reach it through
-# `ssh -L 8091:127.0.0.1:8091 <host>`. The tui-term preview needs the
-# launcher's token file in ISONIM_TUI_TERM_TOKEN_FILE (`editor-serve-all`
-# sets it up).
-editor-serve: editor-build build-backends
-    @echo "Serving editor on http://127.0.0.1:8091 (with /bridge/* WS proxy)"
-    node tools/editor-server.mjs
+# The port `editor-serve` and `editor-serve-all` serve on.
+editor-port := if env("PORT", "") == "" { "8091" } else { env("PORT") }
+
+# Serve the editor at http://127.0.0.1:8091 (`PORT` moves it), with its
+# agent API and with /bridge/<backend> WebSocket connections proxied to the
+# per-backend launcher ports. It listens on loopback only; from another
+# machine, reach it through `ssh -L 8091:127.0.0.1:8091 <host>`. The tui-term
+# preview needs the launcher's token file in ISONIM_TUI_TERM_TOKEN_FILE
+# (`editor-serve-all` sets it up). ARGS go to isonim's launcher, see
+# `editor-launch`.
+editor-serve *ARGS: editor-build build-backends
+    @just editor-launch {{ARGS}}
+
+# Start what `editor-build` built. isonim's launcher starts the daemon behind
+# the editor's agent API for this project, runs tools/editor-server.mjs with
+# that daemon's address and token file, and ends the daemon with it. It builds
+# the daemon in ../isonim first, unless ARGS say otherwise:
+# `--daemon-binary <file>` takes a built one, and `--daemon-url <url>` a
+# running one, which it leaves running.
+editor-launch *ARGS:
+    @echo "Serving editor on http://127.0.0.1:{{editor-port}} (with /bridge/* WS proxy)"
+    @exec python3 ../isonim/tools/editor_server.py --directory build/editor \
+      --project-root . --port {{editor-port}} {{ARGS}} \
+      --command node tools/editor-server.mjs
+
+# The editor and its agent API as `editor-launch` starts them, on a free port
+# with a home directory of its own. `ISONIM_REVIEW_BINARY=<file>` takes a
+# built daemon; without it the launcher builds the one in ../isonim.
+test-editor-launch: editor-build
+    node tools/test-editor-launch.mjs
 
 # Like `editor-serve` but also background-starts the per-backend
 # launcher subprocesses so the live preview pane actually streams
@@ -431,7 +452,7 @@ editor-serve: editor-build build-backends
 # Cocoa launcher runs only on macOS; iOS/Android launchers are skipped
 # unconditionally (no simulator/device wiring). Ctrl-C in the editor
 # server kills the whole process group so children get torn down too.
-editor-serve-all: editor-build build-backends
+editor-serve-all *ARGS: editor-build build-backends
     @echo "Starting per-backend launchers + editor-server.mjs (Ctrl-C to stop all)"
     @set -euo pipefail; \
      tokdir=$(mktemp -d); \
@@ -439,8 +460,8 @@ editor-serve-all: editor-build build-backends
      export ISONIM_TUI_TERM_TOKEN_FILE="$tokdir/tui-term.token"; \
      build/backends/isonim-examples-tui-term --port 8112 \
        --token-file "$ISONIM_TUI_TERM_TOKEN_FILE" \
-       --allowed-origin http://127.0.0.1:8091 \
-       --allowed-origin http://localhost:8091 \
+       --allowed-origin http://127.0.0.1:{{editor-port}} \
+       --allowed-origin http://localhost:{{editor-port}} \
        > /tmp/isonim-launcher-tui-term.log 2>&1 & \
      build/backends/isonim-examples-gpui --port 8103 --demo task \
        > /tmp/isonim-launcher-gpui.log 2>&1 & \
@@ -452,7 +473,7 @@ editor-serve-all: editor-build build-backends
          > /tmp/isonim-launcher-cocoa.log 2>&1 & \
      fi; \
      echo "  launcher logs in /tmp/isonim-launcher-*.log"; \
-     node tools/editor-server.mjs
+     just editor-launch {{ARGS}}
 
 # Installs `tests/browser/node_modules` (Playwright) from the committed
 # `tests/browser/package-lock.json` with `npm ci`, for every recipe that runs
